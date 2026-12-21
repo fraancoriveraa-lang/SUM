@@ -1,68 +1,237 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ensureAnonymousSession, supabase } from '../lib/supabase';
+
+type Group = {
+  id: string;
+  name: string;
+  icon: string | null;
+  invite_code: string;
+  currency: string;
+  created_at: string;
+};
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object' && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) return msg;
+  }
+  return fallback;
+}
+
+export default function HomePage() {
+  const [userId, setUserId] = useState<string | null>(null);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [groupName, setGroupName] = useState('');
+  const [displayName, setDisplayName] = useState('');
+
+  const loadGroups = useCallback(async () => {
+    if (!supabase) return;
+
+    const { data, error: queryError } = await supabase
+      .from('groups')
+      .select('id, name, icon, invite_code, currency, created_at')
+      .order('created_at', { ascending: false });
+
+    if (queryError) {
+      throw queryError;
+    }
+
+    setGroups(data ?? []);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function init() {
+      try {
+        setError(null);
+        const session = await ensureAnonymousSession();
+        if (cancelled) return;
+
+        setUserId(session.user.id);
+        await loadGroups();
+      } catch (err) {
+        if (cancelled) return;
+        setError(getErrorMessage(err, 'No se pudo conectar con Supabase.'));
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    init();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loadGroups]);
+
+  async function handleCreateGroup(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    const trimmedGroup = groupName.trim();
+    const trimmedName = displayName.trim();
+
+    if (!trimmedGroup || !trimmedName) {
+      setError('Completá el nombre del grupo y tu nombre.');
+      return;
+    }
+
+    if (!supabase) {
+      setError('Falta configurar .env.local y reiniciar npm run dev.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setError(null);
+
+      await ensureAnonymousSession();
+
+      const { data, error: rpcError } = await supabase.rpc('create_group', {
+        p_name: trimmedGroup,
+        p_creator_display_name: trimmedName,
+        p_icon: null,
+        p_currency: 'ARS',
+      });
+
+      if (rpcError) {
+        throw rpcError;
+      }
+
+      if (data) {
+        setGroups((prev) => [data as Group, ...prev]);
+      } else {
+        await loadGroups();
+      }
+
+      setGroupName('');
+      setDisplayName('');
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo crear el grupo.'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+    <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 py-8">
+        <header className="mb-8 flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">SUM</h1>
+            <p className="text-sm text-zinc-400">Tus grupos</p>
+          </div>
+
+          {userId && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Invitado · {userId.slice(0, 6)}
+            </span>
+          )}
+        </header>
+
+        {error && (
+          <div className="mb-5 rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-3 text-sm text-red-200">
+            {error}
+          </div>
+        )}
+
+        <section className="mb-8 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+          <h2 className="mb-4 text-sm font-semibold text-zinc-200">
+            Crear nuevo grupo
+          </h2>
+
+          <form onSubmit={handleCreateGroup} className="space-y-3">
+            <div>
+              <label
+                htmlFor="group-name"
+                className="mb-1 block text-xs text-zinc-400"
+              >
+                Nombre del grupo
+              </label>
+              <input
+                id="group-name"
+                type="text"
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                placeholder="Ej. Asado de los jueves"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="display-name"
+                className="mb-1 block text-xs text-zinc-400"
+              >
+                Tu nombre en el grupo
+              </label>
+              <input
+                id="display-name"
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Ej. Tu apodo"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting || loading || !userId}
+              className="w-full rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+              {submitting ? 'Creando...' : 'Crear grupo'}
+            </button>
+          </form>
+        </section>
+
+        <section className="flex-1">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-zinc-300">
+              Mis grupos
+            </h2>
+            <span className="text-xs text-zinc-500">{groups.length}</span>
+          </div>
+
+          {loading ? (
+            <p className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 px-4 py-6 text-center text-sm text-zinc-400">
+              Conectando con Supabase...
+            </p>
+          ) : groups.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-zinc-800 px-4 py-8 text-center text-sm text-zinc-400">
+              Todavía no estás en ningún grupo. Creá el primero arriba.
+            </p>
+          ) : (
+            <ul className="space-y-2.5">
+              {groups.map((group) => (
+                <li
+                  key={group.id}
+                  className="flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3.5"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-zinc-100">
+                      {group.name}
+                    </p>
+                    <p className="text-xs text-zinc-500">{group.currency}</p>
+                  </div>
+
+                  <span className="rounded-lg bg-zinc-800 px-2.5 py-1 font-mono text-xs text-zinc-300">
+                    {group.invite_code}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </main>
     </div>
   );

@@ -305,13 +305,21 @@ export function ExpenseForm({
     parsedTotalCents,
   ]);
 
-  // --- Barra de operadores: foco e inserción en cursor ---
+  // --- Barra de operadores: foco, scroll visible e inserción en cursor ---
   function handleMathFocus(
     field: NonNullable<FocusedField>,
     e: FocusEvent<HTMLInputElement>
   ) {
-    activeInputRef.current = e.currentTarget;
+    const target = e.currentTarget;
+    activeInputRef.current = target;
     setFocusedField(field);
+
+    // Esperar un instante a que abra el teclado virtual para centrar el campo activo
+    setTimeout(() => {
+      if (document.activeElement === target) {
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, 150);
   }
 
   function handleMathBlur(e: FocusEvent<HTMLInputElement>) {
@@ -829,8 +837,82 @@ export function ExpenseForm({
     );
   }, [exactSummary, selectableMembers]);
 
+  const activeBarPreview = useMemo(() => {
+    if (!focusedField) {
+      return {
+        label: undefined,
+        previewText: null as string | null,
+        status: 'empty' as MathEvalResult['status'],
+        hasOperator: false,
+      };
+    }
+
+    if (focusedField.kind === 'total') {
+      return {
+        label: 'Total',
+        previewText:
+          totalEval.status === 'ok'
+            ? formatMoney(totalEval.cents, currency)
+            : null,
+        status: totalEval.status,
+        hasOperator: hasMathOperator(amountRaw),
+      };
+    }
+
+    const member = selectableMembers.find(
+      (m) => m.id === focusedField.memberId
+    );
+    const label = member?.display_name ?? 'Integrante';
+
+    if (focusedField.kind === 'equal-lock') {
+      const raw = lockedDrafts[focusedField.memberId] ?? '';
+      const ev =
+        equalSummary.lockedEvalById.get(focusedField.memberId) ??
+        evaluateMathExpression(raw);
+      return {
+        label,
+        previewText:
+          ev.status === 'ok' ? formatMoney(ev.cents, currency) : null,
+        status: ev.status,
+        hasOperator: hasMathOperator(raw),
+      };
+    }
+
+    const raw = exactDrafts[focusedField.memberId] ?? '';
+    const ev =
+      exactSummary.evalById.get(focusedField.memberId) ??
+      evaluateMathExpression(raw);
+    const effective = exactSummary.effectiveCentsById.get(
+      focusedField.memberId
+    );
+
+    return {
+      label,
+      previewText:
+        ev.status === 'ok'
+          ? formatMoney(effective ?? ev.cents, currency)
+          : null,
+      status: ev.status,
+      hasOperator: hasMathOperator(raw),
+    };
+  }, [
+    focusedField,
+    totalEval,
+    amountRaw,
+    currency,
+    selectableMembers,
+    lockedDrafts,
+    equalSummary,
+    exactDrafts,
+    exactSummary,
+  ]);
+
   return (
-    <section className="rounded-2xl border border-zinc-700 bg-zinc-900 p-4">
+    <section
+      className={`rounded-2xl border border-zinc-700 bg-zinc-900 p-4 transition-[padding] ${
+        focusedField !== null ? 'pb-32' : ''
+      }`}
+    >
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-zinc-100">
           {isEditing ? 'Editar gasto' : 'Nuevo gasto'}
@@ -1415,7 +1497,13 @@ export function ExpenseForm({
         )}
 
         {focusedField !== null && (
-          <MathOperatorBar onInsert={handleInsertOperator} />
+          <MathOperatorBar
+            onInsert={handleInsertOperator}
+            activeLabel={activeBarPreview.label}
+            previewText={activeBarPreview.previewText}
+            previewStatus={activeBarPreview.status}
+            hasOperator={activeBarPreview.hasOperator}
+          />
         )}
 
         <div className="flex gap-2 pt-1">

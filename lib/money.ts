@@ -185,6 +185,19 @@ export function formatTimestampDate(isoTimestamp: string): string {
 }
 
 /**
+ * Formatea un timestamp ISO en fecha y hora local DD/MM · HH:mm.
+ */
+export function formatTimestampDateTime(isoTimestamp: string): string {
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) return isoTimestamp;
+  const day = String(parsed.getDate()).padStart(2, '0');
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const hours = String(parsed.getHours()).padStart(2, '0');
+  const minutes = String(parsed.getMinutes()).padStart(2, '0');
+  return `${day}/${month} · ${hours}:${minutes}`;
+}
+
+/**
  * Divide un monto entero en centavos en partes iguales entre los integrantes elegidos.
  * Reparte los centavos sobrantes (+1 centavo a los primeros N) para que la suma sea exacta
  * y la diferencia máxima entre integrantes sea como mucho 1 centavo.

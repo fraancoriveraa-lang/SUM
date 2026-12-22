@@ -41,15 +41,15 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 
 ## Visión del producto
 SUM es una app web mobile-first que funciona como asistente de actividades para grupos persistentes (coordinación de salidas, viajes, juntadas o proyectos recurrentes con fricción mínima desde un link).
-- Gastos compartidos (split + saldos mínimos + liquidaciones) es el primer gran módulo, NO la totalidad del producto.
-- `/g/[id]` es el hub persistente del grupo, pensado para sumar nuevos módulos más adelante (encuestas, fechas/asistencia, checklists, itinerarios — fuera de alcance hasta pedido explícito).
+- `/g/[id]` es el hub persistente del grupo con barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**), pensado para sumar módulos de actividades sin romper la navegación.
+- Módulos activos: **Gastos** (split igual/exacto, fórmulas inline, propina +10%, fijar y repartir resto, saldos mínimos y liquidaciones) y **Sorteos** (ruleta SVG pura o revelación rápida, exclusión de ganadores previos e historial compartible).
 - Idioma de UI y copy: español rioplatense.
 
 ## Stack y entorno
 - Ruta local: F:\dev\sum (Windows)
 - Next.js 16.5.3 (App Router directo en `app/`, SIN `src/`), Turbopack, Cache Components habilitado, TypeScript, Tailwind CSS.
-- Regla crítica de build en Next.js 16.5.3: cualquier Client Component que use `useParams()` DEBE estar envuelto en `<Suspense>` (sin eso pasa `next dev`, pero falla `next build` en Vercel).
-- Cliente DB: `@supabase/supabase-js` en `lib/supabase.ts` (`supabase` y `ensureAnonymousSession`).
+- Regla crítica de build en Next.js 16.5.3: cualquier Client Component que use `useParams()`, `usePathname()` o `useSearchParams()` DEBE estar envuelto en `<Suspense>` (sin eso pasa `next dev`, pero falla `next build` en Vercel).
+- Cliente DB: `@supabase/supabase-js` en `lib/supabase.ts` (`supabase`, `ensureAnonymousSession`, `linkWithGoogle`, `signInWithGoogle`, `signOut`).
 - Deploy: repo privado GitHub `fraancoriveraa-lang/SUM` (rama `main`) conectado a Vercel.
 - Los warnings `ERESOLVE` de ESLint 10 en `npm install` son conocidos y no bloquean el build: no tocar dependencias de `eslint`.
 
@@ -58,38 +58,38 @@ SUM es una app web mobile-first que funciona como asistente de actividades para 
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` (publishable key)
 - NO renombrar estas variables, NO leer ni commitear `.env.local`, NO exponer claves secretas / `service_role`.
 
-## Arquitectura modular objetivo
-- No convertir `app/g/[id]/page.tsx` en un monolito.
-- Separar la lógica pura (p. ej. `lib/money.ts`) y los componentes por dominio (`components/expenses/`, `components/group/`, etc.), dejando `/g/[id]` liviano para futuros módulos.
+## Arquitectura modular y rutas
+- `/`: inicio con lista de grupos (si ya tiene 1+, "Mis grupos" arriba y "+ Crear grupo" colapsado abajo) y acceso opcional con Google.
+- `/auth/callback`: retorno de Google OAuth (PKCE/linkIdentity).
+- `/u/[code]`: invitación con freno anti-duplicados priorizando reclamar asientos libres.
+- `/g/[id]/layout.tsx` + `components/group/GroupContext.tsx`: shell persistente con estado compartido del grupo y barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**).
+  - `/g/[id]` (**Inicio**): resumen compacto de Gastos (tu saldo + total + `+ Gasto`), último Sorteo e invitación rápida.
+  - `/g/[id]/actividades` (**Actividades**): catálogo de herramientas del grupo (**Gastos** y **Sorteos**).
+  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (marca `Actividades` como activa).
+  - `/g/[id]/sorteos`: módulo de sorteos (`components/draws/`) con ruleta SVG pura e historial (marca `Actividades` como activa).
+  - `/g/[id]/grupo`: integrantes, invitación, perfil propio, acciones de admin y Zona de peligro (`components/group/`).
+- Lógica pura separada en `lib/money.ts`, `lib/math-input.ts`, `lib/types.ts`, `lib/utils.ts`.
 
-## Esquema real en Supabase (schema `public`, RLS activa en las 6 tablas)
+## Esquema real en Supabase (schema `public`, RLS activa)
 - `groups`: id, name, icon, invite_code, is_public_view (default true), currency (default 'ARS'), created_by, created_at
-- `group_members`: id, group_id, user_id, display_name, payment_alias, role ('admin'|'member'), status ('active'|'archived'), claim_token, created_at. Índice único parcial `group_members_active_user_unique` en (group_id, user_id) donde user_id is not null y status = 'active'.
+- `group_members`: id, group_id, user_id, display_name, payment_alias, role ('admin'|'member'), status ('active'|'archived'), claim_token (SELECT revocado), created_at. Índice único parcial `group_members_active_user_unique` en (group_id, user_id) donde user_id is not null y status = 'active'.
 - `profiles`: id, display_name, avatar_url, payment_alias, updated_at
 - `expenses`: id, group_id, paid_by_member_id, created_by_user_id, updated_by_user_id, title, amount_cents (> 0), split_type ('equal'|'exact'), expense_date, created_at, updated_at
-- `expense_splits`: expense_id, member_id, owed_cents (>= 0)
+- `expense_splits`: expense_id, member_id, owed_cents (>= 0), expression (text <= 100, opcional)
 - `settlements`: id, group_id, from_member_id, to_member_id (distintos), amount_cents (> 0), settled_at, created_by_user_id, created_at
+- `draws`: id, group_id, draw_type ('members'), title (<= 100), participants (jsonb snapshot), winners (jsonb snapshot), winner_count (>= 1), excluded_previous_draw_id, created_by_user_id, created_by_name, created_at
 
-## RPCs ya desplegadas en Supabase
-- `create_group(p_name, p_creator_display_name, p_icon, p_currency)`
-- `generate_invite_code(code_len)`
-- `is_group_admin(target_group_id)` / `is_group_member(target_group_id)`
-- `get_group_preview_by_invite(p_invite_code)`
-- `claim_member_seat(p_invite_code, p_member_id)`
-- `join_group_as_new_member(p_invite_code, p_display_name, p_payment_alias)`
-- `add_group_member(p_group_id, p_display_name, p_payment_alias)`
-- `update_my_member_profile(p_group_id, p_display_name, p_payment_alias)`
+## RPCs en Supabase (`supabase/001` a `004`)
+- Base: `create_group`, `generate_invite_code`, `is_group_admin`, `is_group_member`, `get_group_preview_by_invite`, `claim_member_seat`, `join_group_as_new_member`, `add_group_member`, `update_my_member_profile`
+- Gastos y liquidaciones (`001`, `002`): `create_expense_with_splits`, `update_expense_with_splits`, `delete_expense`, `record_settlement`, `delete_settlement`
+- Administración (`003`, `004`): `release_member_seat`, `remove_group_member`, `delete_group`
+- Sorteos (`004`): `create_member_draw`, `delete_draw`
 
 ## Reglas invariantes
 - NUNCA hacer `.select('*')` sobre `group_members` (para no exponer `claim_token`). Listar siempre columnas explícitas.
 - Montos siempre en enteros (`bigint` centavos), nunca floats.
-- Escrituras multi-tabla (`expenses` + `expense_splits`) siempre vía RPC atómica `security definer` con `set search_path = public`.
+- Escrituras multi-tabla o sensibles siempre vía RPC atómica `security definer` con `set search_path = public`.
+- Todas las acciones destructivas deben pedir confirmación explícita mediante modal (`components/ui/ConfirmDialog.tsx`).
 - Verificar `npm run build` local antes de sugerir push/deploy.
 - Los `.sql` van en `supabase/` y los ejecuto yo manualmente en el SQL Editor de Supabase.
-
-## Próximos pasos
-1. Confirmar si ya corrí en Supabase la migración SQL de gastos/saldos (revocar SELECT de `claim_token` y crear `create_expense_with_splits`, `update_expense_with_splits`, `delete_expense`, `record_settlement`, `delete_settlement`).
-2. Implementar el módulo de gastos y saldos de forma modular.
-3. Pospuesto para después: vincular cuenta real (Google/email manteniendo `auth.uid()`), botón de admin para liberar/archivar asientos y editar nombre/moneda del grupo.
-4. No empezar nuevos módulos de actividades hasta validar gastos con al menos un grupo real.
 

@@ -1,0 +1,511 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams, usePathname, useRouter } from 'next/navigation';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { ensureAnonymousSession, supabase } from '../../lib/supabase';
+import type {
+  Draw,
+  Expense,
+  ExpenseSplit,
+  ExpenseWithSplits,
+  Group,
+  Member,
+  Settlement,
+} from '../../lib/types';
+import { getErrorMessage } from '../../lib/utils';
+
+type GroupContextValue = {
+  userId: string | null;
+  group: Group;
+  members: Member[];
+  activeMembers: Member[];
+  mySeat: Member | null;
+  isAdmin: boolean;
+  expenses: ExpenseWithSplits[];
+  settlements: Settlement[];
+  draws: Draw[];
+  drawsUnavailable: boolean;
+  error: string | null;
+  setError: (message: string | null) => void;
+  reload: () => Promise<void>;
+  onMemberAdded: (member: Member) => void;
+  onMemberUpdated: (member: Member) => void;
+  onPublicViewChanged: (isPublicView: boolean) => void;
+  onDrawCreated: (draw: Draw) => void;
+  onDrawDeleted: (drawId: string) => void;
+  onGroupDeleted: () => void;
+};
+
+const GroupContext = createContext<GroupContextValue | null>(null);
+
+export function useGroupContext(): GroupContextValue {
+  const ctx = useContext(GroupContext);
+  if (!ctx) {
+    throw new Error('useGroupContext debe usarse dentro de GroupShell.');
+  }
+  return ctx;
+}
+
+function isMissingDrawsTableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rec = err as { code?: unknown; message?: unknown };
+  if (rec.code === '42P01' || rec.code === 'PGRST205') return true;
+  if (typeof rec.message === 'string') {
+    return /public\.draws|relation ".*draws" does not exist|schema cache/i.test(
+      rec.message
+    );
+  }
+  return false;
+}
+
+function HomeNavIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={active ? 2.2 : 1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+    >
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5" />
+    </svg>
+  );
+}
+
+function ActivitiesNavIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={active ? 2.2 : 1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+    >
+      <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
+      <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
+      <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
+      <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" />
+    </svg>
+  );
+}
+
+function GroupNavIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={active ? 2.2 : 1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+    >
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
+export function GroupShell({ children }: { children: ReactNode }) {
+  const params = useParams<{ id: string }>();
+  const pathname = usePathname();
+  const router = useRouter();
+  const groupId = typeof params.id === 'string' ? params.id : '';
+
+  const [userId, setUserId] = useState<string | null>(null);
+  const [group, setGroup] = useState<Group | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseWithSplits[]>([]);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [draws, setDraws] = useState<Draw[]>([]);
+  const [drawsUnavailable, setDrawsUnavailable] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [notFoundError, setNotFoundError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadGroupData = useCallback(async (id: string) => {
+    if (!supabase || !id) return;
+
+    const { data: groupData, error: groupError } = await supabase
+      .from('groups')
+      .select(
+        'id, name, icon, invite_code, currency, is_public_view, created_at'
+      )
+      .eq('id', id)
+      .maybeSingle();
+
+    if (groupError) throw groupError;
+
+    if (!groupData) {
+      setGroup(null);
+      setMembers([]);
+      setExpenses([]);
+      setSettlements([]);
+      setDraws([]);
+      setNotFoundError(true);
+      return;
+    }
+
+    // Columnas explícitas sin claim_token; traemos activos y archivados para historial y saldos
+    const [membersRes, expensesRes, settlementsRes, drawsRes] =
+      await Promise.all([
+        supabase
+          .from('group_members')
+          .select(
+            'id, group_id, user_id, display_name, payment_alias, role, status, created_at'
+          )
+          .eq('group_id', id)
+          .order('created_at', { ascending: true }),
+        supabase
+          .from('expenses')
+          .select(
+            'id, group_id, paid_by_member_id, created_by_user_id, updated_by_user_id, title, amount_cents, split_type, expense_date, created_at, updated_at'
+          )
+          .eq('group_id', id)
+          .order('expense_date', { ascending: false })
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('settlements')
+          .select(
+            'id, group_id, from_member_id, to_member_id, amount_cents, settled_at, created_by_user_id, created_at'
+          )
+          .eq('group_id', id)
+          .order('settled_at', { ascending: false })
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('draws')
+          .select(
+            'id, group_id, draw_type, title, participants, winners, winner_count, excluded_previous_draw_id, created_by_user_id, created_by_name, created_at'
+          )
+          .eq('group_id', id)
+          .order('created_at', { ascending: false }),
+      ]);
+
+    if (membersRes.error) throw membersRes.error;
+    if (expensesRes.error) throw expensesRes.error;
+    if (settlementsRes.error) throw settlementsRes.error;
+
+    if (drawsRes.error) {
+      if (isMissingDrawsTableError(drawsRes.error)) {
+        setDrawsUnavailable(true);
+        setDraws([]);
+      } else {
+        throw drawsRes.error;
+      }
+    } else {
+      setDrawsUnavailable(false);
+      setDraws((drawsRes.data ?? []) as Draw[]);
+    }
+
+    const rawExpenses = (expensesRes.data ?? []) as Expense[];
+    const expenseIds = rawExpenses.map((e) => e.id);
+
+    let splitsByExpense = new Map<string, ExpenseSplit[]>();
+    if (expenseIds.length > 0) {
+      const { data: splitsData, error: splitsError } = await supabase
+        .from('expense_splits')
+        .select('expense_id, member_id, owed_cents, expression')
+        .in('expense_id', expenseIds);
+
+      if (splitsError) throw splitsError;
+
+      splitsByExpense = new Map<string, ExpenseSplit[]>();
+      for (const split of (splitsData ?? []) as ExpenseSplit[]) {
+        const list = splitsByExpense.get(split.expense_id) ?? [];
+        list.push(split);
+        splitsByExpense.set(split.expense_id, list);
+      }
+    }
+
+    const hydratedExpenses: ExpenseWithSplits[] = rawExpenses.map((exp) => ({
+      ...exp,
+      splits: splitsByExpense.get(exp.id) ?? [],
+    }));
+
+    setNotFoundError(false);
+    setGroup(groupData as Group);
+    setMembers((membersRes.data ?? []) as Member[]);
+    setExpenses(hydratedExpenses);
+    setSettlements((settlementsRes.data ?? []) as Settlement[]);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function init() {
+      if (!groupId) {
+        setNotFoundError(true);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        setError(null);
+        const session = await ensureAnonymousSession();
+        if (cancelled) return;
+
+        setUserId(session.user.id);
+        await loadGroupData(groupId);
+      } catch (err) {
+        if (cancelled) return;
+        setError(getErrorMessage(err, 'No se pudo cargar el grupo.'));
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    init();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [groupId, loadGroupData]);
+
+  // Limpiar errores transitorios al navegar entre pestañas
+  useEffect(() => {
+    setError(null);
+  }, [pathname]);
+
+  const activeMembers = useMemo(
+    () => members.filter((m) => m.status === 'active'),
+    [members]
+  );
+
+  const mySeat = useMemo(
+    () =>
+      activeMembers.find((m) => m.user_id !== null && m.user_id === userId) ??
+      null,
+    [activeMembers, userId]
+  );
+
+  const isAdmin = mySeat?.role === 'admin';
+
+  const reload = useCallback(async () => {
+    if (!groupId) return;
+    await loadGroupData(groupId);
+  }, [groupId, loadGroupData]);
+
+  const handleMemberAdded = useCallback((added: Member) => {
+    setMembers((prev) => [...prev, added]);
+  }, []);
+
+  const handleMemberUpdated = useCallback((updated: Member) => {
+    setMembers((prev) =>
+      prev.map((m) => (m.id === updated.id ? updated : m))
+    );
+  }, []);
+
+  const handlePublicViewChanged = useCallback((isPublicView: boolean) => {
+    setGroup((prev) =>
+      prev ? { ...prev, is_public_view: isPublicView } : prev
+    );
+  }, []);
+
+  const handleDrawCreated = useCallback((created: Draw) => {
+    setDrawsUnavailable(false);
+    setDraws((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+  }, []);
+
+  const handleDrawDeleted = useCallback((drawId: string) => {
+    setDraws((prev) => prev.filter((d) => d.id !== drawId));
+  }, []);
+
+  const handleGroupDeleted = useCallback(() => {
+    setGroup(null);
+    setMembers([]);
+    setExpenses([]);
+    setSettlements([]);
+    setDraws([]);
+    router.replace('/');
+  }, [router]);
+
+  const basePath = `/g/${groupId}`;
+  const isHomeActive = pathname === basePath || pathname === `${basePath}/`;
+  const isGroupActive = pathname.startsWith(`${basePath}/grupo`);
+  const isActivitiesActive =
+    pathname.startsWith(`${basePath}/actividades`) ||
+    pathname.startsWith(`${basePath}/gastos`) ||
+    pathname.startsWith(`${basePath}/sorteos`);
+
+  const contextValue = useMemo<GroupContextValue | null>(() => {
+    if (!group) return null;
+    return {
+      userId,
+      group,
+      members,
+      activeMembers,
+      mySeat,
+      isAdmin,
+      expenses,
+      settlements,
+      draws,
+      drawsUnavailable,
+      error,
+      setError,
+      reload,
+      onMemberAdded: handleMemberAdded,
+      onMemberUpdated: handleMemberUpdated,
+      onPublicViewChanged: handlePublicViewChanged,
+      onDrawCreated: handleDrawCreated,
+      onDrawDeleted: handleDrawDeleted,
+      onGroupDeleted: handleGroupDeleted,
+    };
+  }, [
+    userId,
+    group,
+    members,
+    activeMembers,
+    mySeat,
+    isAdmin,
+    expenses,
+    settlements,
+    draws,
+    drawsUnavailable,
+    error,
+    reload,
+    handleMemberAdded,
+    handleMemberUpdated,
+    handlePublicViewChanged,
+    handleDrawCreated,
+    handleDrawDeleted,
+    handleGroupDeleted,
+  ]);
+
+  return (
+    <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+      <main
+        className={`mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pt-6 ${
+          group && !loading && !notFoundError ? 'pb-28' : 'pb-8'
+        }`}
+      >
+        <div className="mb-4">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm text-zinc-400 transition hover:text-zinc-100"
+          >
+            <span aria-hidden="true">←</span>
+            Mis grupos
+          </Link>
+        </div>
+
+        {loading ? (
+          <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
+            Cargando grupo...
+          </p>
+        ) : notFoundError || !group || !contextValue ? (
+          <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 text-center">
+            <h1 className="mb-2 text-lg font-semibold">
+              No podés entrar a este grupo
+            </h1>
+            <p className="mb-5 text-sm text-zinc-400">
+              Puede que no exista o que todavía no te hayas sumado con su link
+              de invitación.
+            </p>
+            <Link
+              href="/"
+              className="inline-flex rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white"
+            >
+              Volver a mis grupos
+            </Link>
+          </section>
+        ) : (
+          <GroupContext.Provider value={contextValue}>
+            <header className="mb-5 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="truncate text-2xl font-bold tracking-tight">
+                  {group.name}
+                </h1>
+                <p className="mt-0.5 text-sm text-zinc-400">
+                  {group.currency} · {activeMembers.length}{' '}
+                  {activeMembers.length === 1 ? 'integrante' : 'integrantes'}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-300">
+                {group.invite_code}
+              </span>
+            </header>
+
+            {error && (
+              <div className="mb-5 rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-3 text-sm text-red-200">
+                {error}
+              </div>
+            )}
+
+            <div className="flex-1">{children}</div>
+          </GroupContext.Provider>
+        )}
+      </main>
+
+      {group && !loading && !notFoundError && (
+        <nav
+          aria-label="Navegación del grupo"
+          style={{
+            paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+          }}
+          className="fixed right-0 bottom-0 left-0 z-40 border-t border-zinc-800 bg-zinc-950/95 px-4 pt-2 backdrop-blur"
+        >
+          <div className="mx-auto grid w-full max-w-md grid-cols-3 gap-1">
+            <Link
+              href={basePath}
+              className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
+                isHomeActive
+                  ? 'text-zinc-100'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              <HomeNavIcon active={isHomeActive} />
+              <span>Inicio</span>
+            </Link>
+
+            <Link
+              href={`${basePath}/actividades`}
+              className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
+                isActivitiesActive
+                  ? 'text-zinc-100'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              <ActivitiesNavIcon active={isActivitiesActive} />
+              <span>Actividades</span>
+            </Link>
+
+            <Link
+              href={`${basePath}/grupo`}
+              className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
+                isGroupActive
+                  ? 'text-zinc-100'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              <GroupNavIcon active={isGroupActive} />
+              <span>Grupo</span>
+            </Link>
+          </div>
+        </nav>
+      )}
+    </div>
+  );
+}

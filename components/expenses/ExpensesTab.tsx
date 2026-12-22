@@ -20,6 +20,7 @@ type ExpensesTabProps = {
   mySeatId: string | null;
   members: Member[];
   expenses: ExpenseWithSplits[];
+  initialOpenCreate?: boolean;
   onReload: () => Promise<void>;
   onError: (message: string | null) => void;
   onGoToGroupTab: () => void;
@@ -33,11 +34,12 @@ export function ExpensesTab({
   mySeatId,
   members,
   expenses,
+  initialOpenCreate = false,
   onReload,
   onError,
   onGoToGroupTab,
 }: ExpensesTabProps) {
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(initialOpenCreate);
   const [editingExpense, setEditingExpense] =
     useState<ExpenseWithSplits | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);

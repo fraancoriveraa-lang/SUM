@@ -80,3 +80,22 @@ export type SuggestedTransfer = {
   to_member_id: string;
   amount_cents: number;
 };
+
+export type DrawPersonSnapshot = {
+  member_id: string;
+  display_name: string;
+};
+
+export type Draw = {
+  id: string;
+  group_id: string;
+  draw_type: 'members';
+  title: string;
+  participants: DrawPersonSnapshot[];
+  winners: DrawPersonSnapshot[];
+  winner_count: number;
+  excluded_previous_draw_id: string | null;
+  created_by_user_id: string | null;
+  created_by_name: string;
+  created_at: string;
+};

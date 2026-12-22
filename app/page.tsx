@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ensureAnonymousSession, supabase } from '../lib/supabase';
 
@@ -21,6 +23,7 @@ function getErrorMessage(err: unknown, fallback: string): string {
 }
 
 export default function HomePage() {
+  const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,11 +110,15 @@ export default function HomePage() {
       }
 
       if (data) {
-        setGroups((prev) => [data as Group, ...prev]);
-      } else {
-        await loadGroups();
+        const created = data as Group;
+        setGroups((prev) => [created, ...prev]);
+        setGroupName('');
+        setDisplayName('');
+        router.push(`/g/${created.id}`);
+        return;
       }
 
+      await loadGroups();
       setGroupName('');
       setDisplayName('');
     } catch (err) {
@@ -196,9 +203,7 @@ export default function HomePage() {
 
         <section className="flex-1">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-300">
-              Mis grupos
-            </h2>
+            <h2 className="text-sm font-semibold text-zinc-300">Mis grupos</h2>
             <span className="text-xs text-zinc-500">{groups.length}</span>
           </div>
 
@@ -213,20 +218,27 @@ export default function HomePage() {
           ) : (
             <ul className="space-y-2.5">
               {groups.map((group) => (
-                <li
-                  key={group.id}
-                  className="flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3.5"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-zinc-100">
-                      {group.name}
-                    </p>
-                    <p className="text-xs text-zinc-500">{group.currency}</p>
-                  </div>
+                <li key={group.id}>
+                  <Link
+                    href={`/g/${group.id}`}
+                    className="flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3.5 transition hover:border-zinc-700 hover:bg-zinc-900/80 active:scale-[0.99]"
+                  >
+                    <div className="min-w-0 pr-3">
+                      <p className="truncate text-sm font-semibold text-zinc-100">
+                        {group.name}
+                      </p>
+                      <p className="text-xs text-zinc-500">{group.currency}</p>
+                    </div>
 
-                  <span className="rounded-lg bg-zinc-800 px-2.5 py-1 font-mono text-xs text-zinc-300">
-                    {group.invite_code}
-                  </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="rounded-lg bg-zinc-800 px-2.5 py-1 font-mono text-xs text-zinc-300">
+                        {group.invite_code}
+                      </span>
+                      <span aria-hidden="true" className="text-zinc-500">
+                        →
+                      </span>
+                    </div>
+                  </Link>
                 </li>
               ))}
             </ul>

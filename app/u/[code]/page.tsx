@@ -1,0 +1,407 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ensureAnonymousSession, supabase } from '../../../lib/supabase';
+
+type PreviewMember = {
+  id: string;
+  display_name: string;
+  role: 'admin' | 'member';
+  is_claimed: boolean;
+};
+
+type PreviewExpense = {
+  id: string;
+  title: string;
+  amount_cents: number;
+  expense_date: string;
+  paid_by_name: string;
+};
+
+type GroupPreview = {
+  group: {
+    id: string | null;
+    name: string;
+    icon: string | null;
+    invite_code: string;
+    currency: string;
+    is_public_view: boolean;
+    created_at: string;
+  };
+  my_member_id: string | null;
+  members: PreviewMember[];
+  expenses_count: number;
+  total_spent_cents: number;
+  recent_expenses: PreviewExpense[];
+};
+
+type JoinResult = {
+  group_id: string;
+  member_id: string;
+  already_member: boolean;
+};
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object' && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) return msg;
+  }
+  return fallback;
+}
+
+function formatMoney(cents: number, currency: string): string {
+  const code = currency || 'ARS';
+  const showDecimals = cents % 100 !== 0;
+  try {
+    return new Intl.NumberFormat('es-AR', {
+      style: 'currency',
+      currency: code,
+      minimumFractionDigits: showDecimals ? 2 : 0,
+      maximumFractionDigits: 2,
+    }).format(cents / 100);
+  } catch {
+    return `${code} ${(cents / 100).toFixed(showDecimals ? 2 : 0)}`;
+  }
+}
+
+function formatShortDate(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}`;
+}
+
+export default function InvitePage() {
+  const params = useParams<{ code: string }>();
+  const router = useRouter();
+  const normalizedCode =
+    typeof params.code === 'string' ? params.code.trim().toUpperCase() : '';
+
+  const [preview, setPreview] = useState<GroupPreview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [redirecting, setRedirecting] = useState(false);
+  const [invalidCode, setInvalidCode] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [selectedSeatId, setSelectedSeatId] = useState<string | null>(null);
+  const [claiming, setClaiming] = useState(false);
+
+  const [newName, setNewName] = useState('');
+  const [newAlias, setNewAlias] = useState('');
+  const [joiningNew, setJoiningNew] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function init() {
+      if (!normalizedCode) {
+        setInvalidCode(true);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setError(null);
+        await ensureAnonymousSession();
+        if (cancelled || !supabase) return;
+
+        const { data, error: rpcError } = await supabase.rpc(
+          'get_group_preview_by_invite',
+          { p_invite_code: normalizedCode }
+        );
+
+        if (rpcError) throw rpcError;
+        if (cancelled) return;
+
+        if (!data) {
+          setInvalidCode(true);
+          return;
+        }
+
+        const parsed = data as GroupPreview;
+        setPreview(parsed);
+
+        if (parsed.my_member_id && parsed.group.id) {
+          setRedirecting(true);
+          router.replace(`/g/${parsed.group.id}`);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setError(getErrorMessage(err, 'No se pudo abrir la invitación.'));
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    init();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [normalizedCode, router]);
+
+  const unclaimedSeats = preview?.members.filter((m) => !m.is_claimed) ?? [];
+  const claimedMembers = preview?.members.filter((m) => m.is_claimed) ?? [];
+  const selectedSeat =
+    unclaimedSeats.find((m) => m.id === selectedSeatId) ?? null;
+
+  async function handleClaimSeat() {
+    if (!supabase || !selectedSeat) return;
+
+    try {
+      setClaiming(true);
+      setError(null);
+
+      await ensureAnonymousSession();
+
+      const { data, error: rpcError } = await supabase.rpc('claim_member_seat', {
+        p_invite_code: normalizedCode,
+        p_member_id: selectedSeat.id,
+      });
+
+      if (rpcError) throw rpcError;
+
+      const result = data as JoinResult;
+      setRedirecting(true);
+      router.replace(`/g/${result.group_id}`);
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo reclamar ese lugar.'));
+      setClaiming(false);
+    }
+  }
+
+  async function handleJoinNew(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!supabase) return;
+
+    const trimmedName = newName.trim();
+    const trimmedAlias = newAlias.trim();
+
+    if (!trimmedName) {
+      setError('Escribí tu nombre para sumarte al grupo.');
+      return;
+    }
+
+    try {
+      setJoiningNew(true);
+      setError(null);
+
+      await ensureAnonymousSession();
+
+      const { data, error: rpcError } = await supabase.rpc(
+        'join_group_as_new_member',
+        {
+          p_invite_code: normalizedCode,
+          p_display_name: trimmedName,
+          p_payment_alias: trimmedAlias || null,
+        }
+      );
+
+      if (rpcError) throw rpcError;
+
+      const result = data as JoinResult;
+      setRedirecting(true);
+      router.replace(`/g/${result.group_id}`);
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo unir al grupo.'));
+      setJoiningNew(false);
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 py-8">
+        <header className="mb-6 flex items-center justify-between">
+          <Link href="/" className="text-lg font-bold tracking-tight">
+            SUM
+          </Link>
+          <span className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-400">
+            {normalizedCode || '---'}
+          </span>
+        </header>
+
+        {loading || redirecting ? (
+          <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
+            {redirecting ? 'Entrando al grupo...' : 'Abriendo invitación...'}
+          </p>
+        ) : invalidCode || !preview ? (
+          <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 text-center">
+            <h1 className="mb-2 text-lg font-semibold">Link inválido o vencido</h1>
+            <p className="mb-5 text-sm text-zinc-400">
+              No encontramos ningún grupo con el código{' '}
+              <span className="font-mono text-zinc-200">{normalizedCode}</span>.
+            </p>
+            <Link
+              href="/"
+              className="inline-flex rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white"
+            >
+              Ir a SUM
+            </Link>
+          </section>
+        ) : (
+          <>
+            <section className="mb-6">
+              <p className="mb-1 text-xs font-medium tracking-wide text-emerald-400 uppercase">
+                Te invitaron a
+              </p>
+              <h1 className="text-2xl font-bold tracking-tight">
+                {preview.group.name}
+              </h1>
+              <p className="mt-1 text-sm text-zinc-400">
+                {preview.group.currency} · {preview.members.length}{' '}
+                {preview.members.length === 1 ? 'integrante' : 'integrantes'}
+              </p>
+            </section>
+
+            {error && (
+              <div className="mb-5 rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-3 text-sm text-red-200">
+                {error}
+              </div>
+            )}
+
+            {preview.group.is_public_view && (
+              <section className="mb-6 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <h2 className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">
+                    Vista rápida (solo lectura)
+                  </h2>
+                  <span className="text-xs text-zinc-500">
+                    {preview.expenses_count}{' '}
+                    {preview.expenses_count === 1 ? 'gasto' : 'gastos'}
+                  </span>
+                </div>
+
+                <p className="text-xl font-bold tabular-nums text-zinc-100">
+                  {formatMoney(preview.total_spent_cents, preview.group.currency)}
+                </p>
+
+                {preview.recent_expenses.length > 0 ? (
+                  <ul className="mt-3 space-y-2 border-t border-zinc-800 pt-3">
+                    {preview.recent_expenses.map((exp) => (
+                      <li
+                        key={exp.id}
+                        className="flex items-center justify-between gap-2 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-zinc-200">{exp.title}</p>
+                          <p className="text-xs text-zinc-500">
+                            Pagó {exp.paid_by_name} ·{' '}
+                            {formatShortDate(exp.expense_date)}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-medium tabular-nums text-zinc-200">
+                          {formatMoney(exp.amount_cents, preview.group.currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-xs text-zinc-500">
+                    Todavía no cargaron gastos en este grupo.
+                  </p>
+                )}
+              </section>
+            )}
+
+            {unclaimedSeats.length > 0 && (
+              <section className="mb-6 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+                <h2 className="mb-1 text-sm font-semibold text-zinc-200">
+                  ¿Ya estás en la lista?
+                </h2>
+                <p className="mb-3 text-xs text-zinc-400">
+                  Tocá tu nombre para tomar tu lugar.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {unclaimedSeats.map((seat) => {
+                    const selected = seat.id === selectedSeatId;
+                    return (
+                      <button
+                        key={seat.id}
+                        type="button"
+                        onClick={() => setSelectedSeatId(selected ? null : seat.id)}
+                        className={`truncate rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition ${
+                          selected
+                            ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-600'
+                        }`}
+                      >
+                        {seat.display_name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedSeat && (
+                  <button
+                    type="button"
+                    disabled={claiming}
+                    onClick={handleClaimSeat}
+                    className="mt-3 w-full rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                  >
+                    {claiming
+                      ? 'Entrando...'
+                      : `Entrar como ${selectedSeat.display_name}`}
+                  </button>
+                )}
+              </section>
+            )}
+
+            <section className="mb-6 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+              <h2 className="mb-3 text-sm font-semibold text-zinc-200">
+                {unclaimedSeats.length > 0
+                  ? 'O sumate con otro nombre'
+                  : 'Sumarme al grupo'}
+              </h2>
+
+              <form onSubmit={handleJoinNew} className="space-y-2.5">
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  maxLength={60}
+                  placeholder="Tu nombre o apodo"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={newAlias}
+                  onChange={(e) => setNewAlias(e.target.value)}
+                  maxLength={100}
+                  placeholder="Tu alias o CVU (opcional)"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={joiningNew}
+                  className={`w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 ${
+                    unclaimedSeats.length > 0
+                      ? 'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
+                      : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                  }`}
+                >
+                  {joiningNew ? 'Sumando...' : 'Entrar al grupo'}
+                </button>
+              </form>
+            </section>
+
+            {claimedMembers.length > 0 && (
+              <p className="mb-4 text-center text-xs text-zinc-500">
+                Ya adentro:{' '}
+                {claimedMembers.map((m) => m.display_name).join(', ')}
+              </p>
+            )}
+
+            <p className="mt-auto text-center text-xs text-zinc-500">
+              Entrás sin crear cuenta. Después vas a poder vincular tu mail para
+              no perder tus grupos.
+            </p>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

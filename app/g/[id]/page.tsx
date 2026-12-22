@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ensureAnonymousSession, supabase } from '../../../lib/supabase';
 
 type Group = {
@@ -60,7 +60,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export default function GroupLobbyPage() {
+function GroupLobbyContent() {
   const params = useParams<{ id: string }>();
   const groupId = typeof params.id === 'string' ? params.id : '';
 
@@ -597,5 +597,22 @@ export default function GroupLobbyPage() {
         )}
       </main>
     </div>
+  );
+}
+export default function GroupLobbyPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+          <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 py-6">
+            <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
+              Cargando grupo...
+            </p>
+          </main>
+        </div>
+      }
+    >
+      <GroupLobbyContent />
+    </Suspense>
   );
 }

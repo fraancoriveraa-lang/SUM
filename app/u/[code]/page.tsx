@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { ensureAnonymousSession, supabase } from '../../../lib/supabase';
 
 type PreviewMember = {
@@ -72,7 +72,7 @@ function formatShortDate(isoDate: string): string {
   return `${parts[2]}/${parts[1]}`;
 }
 
-export default function InvitePage() {
+function InviteContent() {
   const params = useParams<{ code: string }>();
   const router = useRouter();
   const normalizedCode =
@@ -403,5 +403,22 @@ export default function InvitePage() {
         )}
       </main>
     </div>
+  );
+}
+export default function InvitePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+          <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 py-8">
+            <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
+              Abriendo invitación...
+            </p>
+          </main>
+        </div>
+      }
+    >
+      <InviteContent />
+    </Suspense>
   );
 }

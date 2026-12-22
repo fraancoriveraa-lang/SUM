@@ -42,6 +42,7 @@ export type ExpenseSplit = {
   expense_id: string;
   member_id: string;
   owed_cents: number;
+  expression: string | null;
 };
 
 export type ExpenseWithSplits = Expense & {
@@ -62,6 +63,7 @@ export type Settlement = {
 export type SplitInput = {
   member_id: string;
   owed_cents: number;
+  expression?: string | null;
 };
 
 export type MemberBalance = {

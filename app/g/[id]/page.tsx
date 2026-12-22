@@ -97,7 +97,7 @@ function GroupHubContent() {
     if (expenseIds.length > 0) {
       const { data: splitsData, error: splitsError } = await supabase
         .from('expense_splits')
-        .select('expense_id, member_id, owed_cents')
+        .select('expense_id, member_id, owed_cents, expression')
         .in('expense_id', expenseIds);
 
       if (splitsError) throw splitsError;

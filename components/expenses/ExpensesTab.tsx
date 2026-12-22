@@ -1,6 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import {
+  formatExpressionForDisplay,
+  hasMathOperator,
+} from '../../lib/math-input';
 import { formatMoney, formatShortDate } from '../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
 import type { ExpenseWithSplits, Member } from '../../lib/types';
@@ -223,19 +227,33 @@ export function ExpensesTab({
                       División del gasto
                     </p>
                     <ul className="space-y-1.5">
-                      {expense.splits.map((split) => (
-                        <li
-                          key={split.member_id}
-                          className="flex items-center justify-between gap-2 text-xs"
-                        >
-                          <span className="truncate text-zinc-300">
-                            {memberNameById.get(split.member_id) ?? 'Integrante'}
-                          </span>
-                          <span className="shrink-0 font-medium tabular-nums text-zinc-200">
-                            {formatMoney(split.owed_cents, currency)}
-                          </span>
-                        </li>
-                      ))}
+                      {expense.splits.map((split) => {
+                        const showExpression =
+                          split.expression !== null &&
+                          hasMathOperator(split.expression);
+
+                        return (
+                          <li
+                            key={split.member_id}
+                            className="flex items-start justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-zinc-300">
+                                {memberNameById.get(split.member_id) ??
+                                  'Integrante'}
+                              </p>
+                              {showExpression && (
+                                <p className="truncate font-mono text-[11px] text-zinc-500">
+                                  {formatExpressionForDisplay(split.expression!)}
+                                </p>
+                              )}
+                            </div>
+                            <span className="shrink-0 font-medium tabular-nums text-zinc-200">
+                              {formatMoney(split.owed_cents, currency)}
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
 
                     {canManage && (

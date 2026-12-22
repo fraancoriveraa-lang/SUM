@@ -547,7 +547,7 @@ export function BalancesTab({
                     inputMode="decimal"
                     value={manualAmountRaw}
                     onChange={(e) => setManualAmountRaw(e.target.value)}
-                    placeholder="Ej. 5.000"
+                    placeholder="Ej. 5000"
                     className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm tabular-nums text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
                   />
                 </div>

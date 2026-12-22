@@ -17,6 +17,7 @@ import type {
   SuggestedTransfer,
 } from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 type BalancesTabProps = {
   groupId: string;
@@ -55,8 +56,9 @@ export function BalancesTab({
   const [manualAmountRaw, setManualAmountRaw] = useState('');
   const [savingManual, setSavingManual] = useState(false);
 
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [settlementToDelete, setSettlementToDelete] =
+    useState<Settlement | null>(null);
+  const [deletingSettlement, setDeletingSettlement] = useState(false);
 
   const memberById = useMemo(() => {
     const map = new Map<string, Member>();
@@ -235,27 +237,28 @@ export function BalancesTab({
     return userId !== null && settlement.created_by_user_id === userId;
   }
 
-  async function handleDeleteSettlement(settlementId: string) {
-    if (!supabase) return;
+  async function handleConfirmDeleteSettlement() {
+    if (!supabase || !settlementToDelete) return;
 
     try {
-      setDeletingId(settlementId);
+      setDeletingSettlement(true);
       onError(null);
 
       await ensureAnonymousSession();
 
       const { error: rpcError } = await supabase.rpc('delete_settlement', {
-        p_settlement_id: settlementId,
+        p_settlement_id: settlementToDelete.id,
       });
 
       if (rpcError) throw rpcError;
 
-      setConfirmDeleteId(null);
+      setSettlementToDelete(null);
       await onReload();
     } catch (err) {
+      setSettlementToDelete(null);
       onError(getErrorMessage(err, 'No se pudo eliminar el pago registrado.'));
     } finally {
-      setDeletingId(null);
+      setDeletingSettlement(false);
     }
   }
 
@@ -604,51 +607,41 @@ export function BalancesTab({
                         {formatMoney(settlement.amount_cents, currency)}
                       </span>
 
-                      {canDelete && confirmDeleteId !== settlement.id && (
+                      {canDelete && (
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteId(settlement.id)}
+                          onClick={() => {
+                            onError(null);
+                            setSettlementToDelete(settlement);
+                          }}
                           className="text-[11px] font-medium text-zinc-500 transition hover:text-red-300"
                         >
-                          Borrar
+                          Eliminar
                         </button>
                       )}
                     </div>
                   </div>
-
-                  {canDelete && confirmDeleteId === settlement.id && (
-                    <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-zinc-800 pt-2.5">
-                      <span className="text-xs text-red-300">
-                        ¿Eliminar este pago?
-                      </span>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={deletingId === settlement.id}
-                          onClick={() => handleDeleteSettlement(settlement.id)}
-                          className="rounded-lg bg-red-500/20 px-2.5 py-1 text-xs font-semibold text-red-200 transition hover:bg-red-500/30 disabled:opacity-50"
-                        >
-                          {deletingId === settlement.id
-                            ? 'Borrando...'
-                            : 'Sí, borrar'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={deletingId === settlement.id}
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-zinc-800"
-                        >
-                          No
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </li>
               );
             })}
           </ul>
         </section>
       )}
+
+      <ConfirmDialog
+        open={settlementToDelete !== null}
+        title="Eliminar pago registrado"
+        description={
+          settlementToDelete
+            ? `¿Seguro que querés eliminar el pago de ${getDisplayName(settlementToDelete.from_member_id)} a ${getDisplayName(settlementToDelete.to_member_id)} por ${formatMoney(settlementToDelete.amount_cents, currency)}? Los saldos del grupo se van a recalcular.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar"
+        tone="danger"
+        loading={deletingSettlement}
+        onConfirm={handleConfirmDeleteSettlement}
+        onClose={() => setSettlementToDelete(null)}
+      />
     </div>
   );
 }

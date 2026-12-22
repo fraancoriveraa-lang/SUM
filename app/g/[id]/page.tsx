@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { BalancesTab } from '../../../components/expenses/BalancesTab';
 import { ExpensesTab } from '../../../components/expenses/ExpensesTab';
@@ -26,6 +26,7 @@ type HubTab = 'expenses' | 'balances' | 'group';
 
 function GroupHubContent() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const groupId = typeof params.id === 'string' ? params.id : '';
 
   const [userId, setUserId] = useState<string | null>(null);
@@ -337,7 +338,10 @@ function GroupHubContent() {
                 <InviteCard group={group} onError={setError} />
                 <MembersSection
                   group={group}
+                  allMembers={members}
                   activeMembers={activeMembers}
+                  expenses={expenses}
+                  settlements={settlements}
                   mySeat={mySeat}
                   isAdmin={isAdmin}
                   onMemberAdded={(added) =>
@@ -353,6 +357,13 @@ function GroupHubContent() {
                       prev ? { ...prev, is_public_view: isPublic } : prev
                     )
                   }
+                  onGroupDeleted={() => {
+                    setGroup(null);
+                    setMembers([]);
+                    setExpenses([]);
+                    setSettlements([]);
+                    router.replace('/');
+                  }}
                   onReload={handleReload}
                   onError={setError}
                 />

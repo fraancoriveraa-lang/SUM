@@ -1,30 +1,50 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { calculateBalances, formatMoney } from '../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
-import type { Group, Member } from '../../lib/types';
+import type {
+  ExpenseWithSplits,
+  Group,
+  Member,
+  Settlement,
+} from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 type MembersSectionProps = {
   group: Group;
+  allMembers: Member[];
   activeMembers: Member[];
+  expenses: ExpenseWithSplits[];
+  settlements: Settlement[];
   mySeat: Member | null;
   isAdmin: boolean;
   onMemberAdded: (member: Member) => void;
   onMemberUpdated: (member: Member) => void;
   onPublicViewChanged: (isPublicView: boolean) => void;
+  onGroupDeleted: () => void;
   onReload: () => Promise<void>;
   onError: (message: string | null) => void;
 };
 
+type MemberDialogState =
+  | { kind: 'release'; member: Member }
+  | { kind: 'remove'; member: Member }
+  | null;
+
 export function MembersSection({
   group,
+  allMembers,
   activeMembers,
+  expenses,
+  settlements,
   mySeat,
   isAdmin,
   onMemberAdded,
   onMemberUpdated,
   onPublicViewChanged,
+  onGroupDeleted,
   onReload,
   onError,
 }: MembersSectionProps) {
@@ -40,6 +60,91 @@ export function MembersSection({
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [togglingPublic, setTogglingPublic] = useState(false);
+
+  // Modales de confirmación para acciones de admin
+  const [memberDialog, setMemberDialog] = useState<MemberDialogState>(null);
+  const [memberActionBusy, setMemberActionBusy] = useState(false);
+
+  const [deleteGroupOpen, setDeleteGroupOpen] = useState(false);
+  const [deleteGroupConfirmName, setDeleteGroupConfirmName] = useState('');
+  const [deletingGroup, setDeletingGroup] = useState(false);
+
+  const claimedActiveAdminsCount = useMemo(
+    () =>
+      activeMembers.filter((m) => m.role === 'admin' && m.user_id !== null)
+        .length,
+    [activeMembers]
+  );
+
+  const archivedMembersCount = useMemo(
+    () => allMembers.filter((m) => m.status === 'archived').length,
+    [allMembers]
+  );
+
+  // Estado real de cada integrante (cantidad de movimientos y saldo neto en centavos)
+  const memberStatsById = useMemo(() => {
+    const balances = calculateBalances(
+      allMembers.map((m) => m.id),
+      expenses,
+      settlements
+    );
+    const netMap = new Map<string, number>();
+    for (const b of balances) {
+      netMap.set(b.member_id, b.net_cents);
+    }
+
+    const movementsCountMap = new Map<string, number>();
+    for (const m of allMembers) {
+      movementsCountMap.set(m.id, 0);
+    }
+
+    for (const exp of expenses) {
+      const involved = new Set<string>([
+        exp.paid_by_member_id,
+        ...exp.splits.map((s) => s.member_id),
+      ]);
+      for (const memberId of involved) {
+        movementsCountMap.set(
+          memberId,
+          (movementsCountMap.get(memberId) ?? 0) + 1
+        );
+      }
+    }
+
+    for (const settlement of settlements) {
+      const involved = new Set<string>([
+        settlement.from_member_id,
+        settlement.to_member_id,
+      ]);
+      for (const memberId of involved) {
+        movementsCountMap.set(
+          memberId,
+          (movementsCountMap.get(memberId) ?? 0) + 1
+        );
+      }
+    }
+
+    const stats = new Map<
+      string,
+      { movementsCount: number; netCents: number }
+    >();
+    for (const m of allMembers) {
+      stats.set(m.id, {
+        movementsCount: movementsCountMap.get(m.id) ?? 0,
+        netCents: netMap.get(m.id) ?? 0,
+      });
+    }
+    return stats;
+  }, [allMembers, expenses, settlements]);
+
+  function isLastClaimedActiveAdmin(member: Member): boolean {
+    return (
+      member.role === 'admin' &&
+      member.status === 'active' &&
+      member.user_id !== null &&
+      claimedActiveAdminsCount <= 1
+    );
+  }
 
   async function handleCopyAlias(member: Member) {
     if (!member.payment_alias) return;
@@ -172,6 +277,95 @@ export function MembersSection({
     }
   }
 
+  async function handleConfirmReleaseSeat(member: Member) {
+    if (!supabase) return;
+
+    try {
+      setMemberActionBusy(true);
+      onError(null);
+
+      await ensureAnonymousSession();
+
+      const { data, error: rpcError } = await supabase.rpc(
+        'release_member_seat',
+        { p_member_id: member.id }
+      );
+
+      if (rpcError) throw rpcError;
+
+      setMemberDialog(null);
+      if (data) {
+        onMemberUpdated(data as Member);
+      } else {
+        await onReload();
+      }
+    } catch (err) {
+      setMemberDialog(null);
+      onError(getErrorMessage(err, 'No se pudo desvincular al integrante.'));
+    } finally {
+      setMemberActionBusy(false);
+    }
+  }
+
+  async function handleConfirmRemoveMember(member: Member) {
+    if (!supabase) return;
+
+    try {
+      setMemberActionBusy(true);
+      onError(null);
+
+      await ensureAnonymousSession();
+
+      const { error: rpcError } = await supabase.rpc('remove_group_member', {
+        p_member_id: member.id,
+      });
+
+      if (rpcError) throw rpcError;
+
+      setMemberDialog(null);
+      await onReload();
+    } catch (err) {
+      setMemberDialog(null);
+      onError(getErrorMessage(err, 'No se pudo eliminar al integrante.'));
+    } finally {
+      setMemberActionBusy(false);
+    }
+  }
+
+  async function handleConfirmDeleteGroup() {
+    if (!supabase || deleteGroupConfirmName !== group.name) return;
+
+    try {
+      setDeletingGroup(true);
+      onError(null);
+
+      await ensureAnonymousSession();
+
+      const { error: rpcError } = await supabase.rpc('delete_group', {
+        p_group_id: group.id,
+      });
+
+      if (rpcError) throw rpcError;
+
+      setDeleteGroupOpen(false);
+      onGroupDeleted();
+    } catch (err) {
+      setDeleteGroupOpen(false);
+      onError(getErrorMessage(err, 'No se pudo eliminar el grupo.'));
+    } finally {
+      setDeletingGroup(false);
+    }
+  }
+
+  // Datos exactos para el diálogo de integrante abierto
+  const removeStats =
+    memberDialog?.kind === 'remove'
+      ? (memberStatsById.get(memberDialog.member.id) ?? {
+          movementsCount: 0,
+          netCents: 0,
+        })
+      : null;
+
   return (
     <div className="space-y-6">
       <section>
@@ -184,6 +378,8 @@ export function MembersSection({
           {activeMembers.map((member) => {
             const isMe = mySeat?.id === member.id;
             const isClaimed = member.user_id !== null;
+            const canAdminManageMember =
+              isAdmin && !isLastClaimedActiveAdmin(member);
 
             return (
               <li
@@ -247,6 +443,33 @@ export function MembersSection({
                       className="shrink-0 text-xs font-medium text-zinc-400 transition hover:text-zinc-100"
                     >
                       {copiedAliasId === member.id ? 'Copiado' : 'Copiar alias'}
+                    </button>
+                  </div>
+                )}
+
+                {canAdminManageMember && !(isMe && editingMyProfile) && (
+                  <div className="mt-2.5 flex justify-end gap-2 border-t border-zinc-800/70 pt-2.5">
+                    {isClaimed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onError(null);
+                          setMemberDialog({ kind: 'release', member });
+                        }}
+                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-amber-500/50 hover:text-amber-200"
+                      >
+                        Liberar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onError(null);
+                        setMemberDialog({ kind: 'remove', member });
+                      }}
+                      className="rounded-lg border border-red-900/60 bg-red-950/30 px-2.5 py-1 text-xs font-medium text-red-300 transition hover:bg-red-950/60"
+                    >
+                      Eliminar
                     </button>
                   </div>
                 )}
@@ -362,6 +585,171 @@ export function MembersSection({
           </div>
         </section>
       )}
+
+      {isAdmin && (
+        <section className="rounded-2xl border border-red-900/60 bg-red-950/20 p-4">
+          <h2 className="text-sm font-semibold text-red-200">
+            Zona de peligro
+          </h2>
+          <p className="mt-1 text-xs text-red-200/70">
+            Eliminá este grupo y todos sus gastos, pagos e integrantes de forma
+            permanente.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onError(null);
+              setDeleteGroupConfirmName('');
+              setDeleteGroupOpen(true);
+            }}
+            className="mt-3 w-full rounded-xl border border-red-800/80 bg-red-950/60 px-4 py-2.5 text-sm font-semibold text-red-200 transition hover:bg-red-900/70"
+          >
+            Eliminar grupo
+          </button>
+        </section>
+      )}
+
+      {/* Modal: Liberar asiento */}
+      <ConfirmDialog
+        open={memberDialog?.kind === 'release'}
+        title={
+          memberDialog?.kind === 'release'
+            ? `Desvincular a ${memberDialog.member.display_name}`
+            : ''
+        }
+        description={
+          memberDialog?.kind === 'release'
+            ? `¿Seguro que querés desvincular a ${memberDialog.member.display_name}? Sus gastos se mantienen y el nombre queda libre para volver a reclamarse.`
+            : ''
+        }
+        confirmLabel="Desvincular"
+        tone="warning"
+        loading={memberActionBusy}
+        onConfirm={() => {
+          if (memberDialog?.kind === 'release') {
+            handleConfirmReleaseSeat(memberDialog.member);
+          }
+        }}
+        onClose={() => setMemberDialog(null)}
+      />
+
+      {/* Modal: Eliminar / Archivar integrante según su estado real */}
+      {memberDialog?.kind === 'remove' && removeStats && (
+        <ConfirmDialog
+          open
+          title={
+            removeStats.movementsCount === 0
+              ? `Eliminar a ${memberDialog.member.display_name}`
+              : removeStats.netCents === 0
+                ? `Archivar a ${memberDialog.member.display_name}`
+                : `No se puede eliminar a ${memberDialog.member.display_name}`
+          }
+          description={
+            removeStats.movementsCount === 0 ? (
+              `¿Seguro que querés eliminar a ${memberDialog.member.display_name}? No tiene gastos ni pagos, se va a borrar definitivamente.`
+            ) : removeStats.netCents === 0 ? (
+              `${memberDialog.member.display_name} participa en ${removeStats.movementsCount} ${
+                removeStats.movementsCount === 1 ? 'movimiento' : 'movimientos'
+              } y está en ${formatMoney(0, group.currency)}. Para conservar el historial no se borra: se archiva y deja de aparecer en nuevos gastos.`
+            ) : (
+              <>
+                <span className="block">
+                  {memberDialog.member.display_name} todavía tiene un saldo
+                  pendiente:{' '}
+                  <strong className="font-semibold tabular-nums text-zinc-100">
+                    {removeStats.netCents > 0 ? 'le deben ' : 'debe '}
+                    {formatMoney(Math.abs(removeStats.netCents), group.currency)}
+                  </strong>
+                  .
+                </span>
+                <span className="mt-2 block text-zinc-400">
+                  Primero dejá su saldo en {formatMoney(0, group.currency)}{' '}
+                  editando gastos o registrando el pago.
+                </span>
+              </>
+            )
+          }
+          confirmLabel={
+            removeStats.movementsCount === 0 ? 'Sí, eliminar' : 'Archivar'
+          }
+          cancelLabel={
+            removeStats.movementsCount > 0 && removeStats.netCents !== 0
+              ? 'Entendido'
+              : 'Cancelar'
+          }
+          tone={removeStats.movementsCount === 0 ? 'danger' : 'warning'}
+          showConfirmButton={
+            removeStats.movementsCount === 0 || removeStats.netCents === 0
+          }
+          loading={memberActionBusy}
+          onConfirm={() => handleConfirmRemoveMember(memberDialog.member)}
+          onClose={() => setMemberDialog(null)}
+        />
+      )}
+
+      {/* Modal: Eliminar grupo con confirmación escribiendo el nombre exacto */}
+      <ConfirmDialog
+        open={deleteGroupOpen}
+        title={`Eliminar "${group.name}"`}
+        description={
+          <>
+            <span className="block text-red-200">
+              Esta acción es irreversible y no se puede deshacer.
+            </span>
+            <span className="mt-2 block text-zinc-300">
+              Se van a borrar definitivamente{' '}
+              <strong className="text-zinc-100">
+                {activeMembers.length}{' '}
+                {activeMembers.length === 1 ? 'integrante' : 'integrantes'}
+                {archivedMembersCount > 0
+                  ? ` (+ ${archivedMembersCount} archivados)`
+                  : ''}
+              </strong>
+              ,{' '}
+              <strong className="text-zinc-100">
+                {expenses.length}{' '}
+                {expenses.length === 1 ? 'gasto' : 'gastos'}
+              </strong>{' '}
+              y{' '}
+              <strong className="text-zinc-100">
+                {settlements.length}{' '}
+                {settlements.length === 1
+                  ? 'pago registrado'
+                  : 'pagos registrados'}
+              </strong>
+              .
+            </span>
+          </>
+        }
+        confirmLabel="Eliminar grupo"
+        tone="danger"
+        confirmDisabled={deleteGroupConfirmName !== group.name}
+        loading={deletingGroup}
+        onConfirm={handleConfirmDeleteGroup}
+        onClose={() => setDeleteGroupOpen(false)}
+      >
+        <div>
+          <label
+            htmlFor="delete-group-confirm"
+            className="mb-1.5 block text-xs text-zinc-400"
+          >
+            Escribí{' '}
+            <strong className="font-semibold text-zinc-100">
+              {group.name}
+            </strong>{' '}
+            para habilitar el borrado:
+          </label>
+          <input
+            id="delete-group-confirm"
+            type="text"
+            value={deleteGroupConfirmName}
+            onChange={(e) => setDeleteGroupConfirmName(e.target.value)}
+            placeholder={group.name}
+            autoComplete="off"
+            className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-red-500 focus:outline-none"
+          />
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -1,5 +1,10 @@
+import type { Metadata } from 'next';
 import { Suspense, type ReactNode } from 'react';
 import { GroupShell } from '../../../components/group/GroupContext';
+
+export const metadata: Metadata = {
+  title: 'Inicio',
+};
 
 export default function GroupLayout({ children }: { children: ReactNode }) {
   return (

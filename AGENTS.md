@@ -42,7 +42,7 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 ## Visión del producto
 SUM es una app web mobile-first que funciona como asistente de actividades para grupos persistentes (coordinación de salidas, viajes, juntadas o proyectos recurrentes con fricción mínima desde un link).
 - `/g/[id]` es el hub persistente del grupo con barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**), pensado para sumar módulos de actividades sin romper la navegación.
-- Módulos activos: **Gastos** (split igual/exacto, fórmulas inline, propina +10%, fijar y repartir resto, saldos mínimos y liquidaciones) y **Sorteos** (ruleta SVG pura o revelación rápida, exclusión de ganadores previos e historial compartible).
+- Módulos activos: **Gastos** (split igual/exacto, fórmulas inline, propina +10%, fijar y repartir resto, juntadas opcionales en Movimientos, saldos mínimos globales y liquidaciones) y **Sorteos** (ruleta SVG pura o revelación rápida, exclusión de ganadores previos e historial compartible).
 - Idioma de UI y copy: español rioplatense.
 
 ## Stack y entorno
@@ -65,7 +65,7 @@ SUM es una app web mobile-first que funciona como asistente de actividades para 
 - `/g/[id]/layout.tsx` + `components/group/GroupContext.tsx`: shell persistente con estado compartido del grupo y barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**).
   - `/g/[id]` (**Inicio**): resumen compacto de Gastos (tu saldo + total + `+ Gasto`), último Sorteo e invitación rápida.
   - `/g/[id]/actividades` (**Actividades**): catálogo de herramientas del grupo (**Gastos** y **Sorteos**).
-  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (marca `Actividades` como activa).
+  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (juntadas opcionales en acordeones dentro de `Movimientos`; `Saldos` siempre global; marca `Actividades` como activa).
   - `/g/[id]/sorteos`: módulo de sorteos (`components/draws/`) con ruleta SVG pura e historial (marca `Actividades` como activa).
   - `/g/[id]/grupo`: integrantes, invitación, perfil propio, acciones de admin y Zona de peligro (`components/group/`).
 - Lógica pura separada en `lib/money.ts`, `lib/math-input.ts`, `lib/types.ts`, `lib/utils.ts`.
@@ -74,19 +74,21 @@ SUM es una app web mobile-first que funciona como asistente de actividades para 
 - `groups`: id, name, icon, invite_code, is_public_view (default true), currency (default 'ARS'), created_by, created_at
 - `group_members`: id, group_id, user_id, display_name, payment_alias, role ('admin'|'member'), status ('active'|'archived'), claim_token (SELECT revocado), created_at. Índice único parcial `group_members_active_user_unique` en (group_id, user_id) donde user_id is not null y status = 'active'.
 - `profiles`: id, display_name, avatar_url, payment_alias, updated_at
-- `expenses`: id, group_id, paid_by_member_id, created_by_user_id, updated_by_user_id, title, amount_cents (> 0), split_type ('equal'|'exact'), expense_date, created_at, updated_at
+- `expenses`: id, group_id, event_id (uuid null -> `group_events.id` ON DELETE SET NULL), paid_by_member_id, created_by_user_id, updated_by_user_id, title, amount_cents (> 0), split_type ('equal'|'exact'), expense_date, created_at, updated_at
+- `group_events`: id, group_id, title (<= 80), event_date (date null), created_by_user_id, created_at
 - `expense_splits`: expense_id, member_id, owed_cents (>= 0), expression (text <= 100, opcional)
 - `settlements`: id, group_id, from_member_id, to_member_id (distintos), amount_cents (> 0), settled_at, created_by_user_id, created_at
 - `draws`: id, group_id, draw_type ('members'), title (<= 100), participants (jsonb snapshot), winners (jsonb snapshot), winner_count (>= 1), excluded_previous_draw_id, created_by_user_id, created_by_name, created_at
 
-## RPCs en Supabase (`supabase/001` a `004`)
+## RPCs en Supabase (`supabase/001` a `005`)
 - Base: `create_group`, `generate_invite_code`, `is_group_admin`, `is_group_member`, `get_group_preview_by_invite`, `claim_member_seat`, `join_group_as_new_member`, `add_group_member`, `update_my_member_profile`
-- Gastos y liquidaciones (`001`, `002`): `create_expense_with_splits`, `update_expense_with_splits`, `delete_expense`, `record_settlement`, `delete_settlement`
-- Administración (`003`, `004`): `release_member_seat`, `remove_group_member`, `delete_group`
+- Gastos, juntadas y liquidaciones (`001`, `002`, `005`): `create_expense_with_splits` (acepta `p_event_id` opcional), `update_expense_with_splits` (acepta `p_event_id` opcional), `delete_expense`, `create_group_event`, `update_group_event`, `delete_group_event`, `record_settlement`, `delete_settlement`
+- Administración (`003`, `004`, `005`): `release_member_seat`, `remove_group_member`, `delete_group`
 - Sorteos (`004`): `create_member_draw`, `delete_draw`
 
 ## Reglas invariantes
 - NUNCA hacer `.select('*')` sobre `group_members` (para no exponer `claim_token`). Listar siempre columnas explícitas.
+- `MemberAvatar` (`components/ui/MemberAvatar.tsx`): acepta `claimed?: boolean` (default `true`). Cuando `claimed={false}` (`user_id === null`, integrante que todavía no entró) se renderiza con fondo oscuro neutro (`#0F0D0D`), borde punteado (`1.5px dashed`) e iniciales en `--text-muted`, sin usar la paleta de colores determinista.
 - Montos siempre en enteros (`bigint` centavos), nunca floats.
 - Escrituras multi-tabla o sensibles siempre vía RPC atómica `security definer` con `set search_path = public`.
 - Todas las acciones destructivas deben pedir confirmación explícita mediante modal (`components/ui/ConfirmDialog.tsx`).

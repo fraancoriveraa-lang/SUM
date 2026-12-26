@@ -300,6 +300,9 @@ export function BalancesTab({
                         name={fromMember?.display_name ?? 'Integrante'}
                         seed={transfer.from_member_id}
                         size="xs"
+                        claimed={
+                          fromMember ? fromMember.user_id !== null : true
+                        }
                       />
                       <p className="truncate text-sm text-text">
                         <strong className="font-semibold">
@@ -415,7 +418,7 @@ export function BalancesTab({
                     name={member?.display_name ?? 'Integrante'}
                     seed={balance.member_id}
                     size="sm"
-                    dashed={isArchived}
+                    claimed={member ? member.user_id !== null : true}
                   />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">

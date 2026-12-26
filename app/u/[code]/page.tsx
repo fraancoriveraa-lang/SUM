@@ -308,7 +308,7 @@ function InviteContent() {
                           name={seat.display_name}
                           seed={seat.id}
                           size="xs"
-                          dashed
+                          claimed={false}
                         />
                         <span className="truncate">{seat.display_name}</span>
                       </button>

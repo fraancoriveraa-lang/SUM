@@ -18,6 +18,7 @@ import type {
   ExpenseSplit,
   ExpenseWithSplits,
   Group,
+  GroupEvent,
   Member,
   Settlement,
 } from '../../lib/types';
@@ -31,6 +32,8 @@ type GroupContextValue = {
   mySeat: Member | null;
   isAdmin: boolean;
   expenses: ExpenseWithSplits[];
+  events: GroupEvent[];
+  eventsUnavailable: boolean;
   settlements: Settlement[];
   draws: Draw[];
   drawsUnavailable: boolean;
@@ -55,13 +58,23 @@ export function useGroupContext(): GroupContextValue {
   return ctx;
 }
 
-function isMissingDrawsTableError(err: unknown): boolean {
+function isMissingSchemaError(err: unknown, identifier: string): boolean {
   if (!err || typeof err !== 'object') return false;
   const rec = err as { code?: unknown; message?: unknown };
-  if (rec.code === '42P01' || rec.code === 'PGRST205') return true;
+  if (
+    rec.code === '42P01' ||
+    rec.code === '42703' ||
+    rec.code === 'PGRST204' ||
+    rec.code === 'PGRST205'
+  ) {
+    return true;
+  }
   if (typeof rec.message === 'string') {
-    return /public\.draws|relation ".*draws" does not exist|schema cache/i.test(
-      rec.message
+    const lower = rec.message.toLowerCase();
+    return (
+      lower.includes(identifier.toLowerCase()) ||
+      lower.includes('schema cache') ||
+      lower.includes('does not exist')
     );
   }
   return false;
@@ -135,6 +148,8 @@ export function GroupShell({ children }: { children: ReactNode }) {
   const [group, setGroup] = useState<Group | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [expenses, setExpenses] = useState<ExpenseWithSplits[]>([]);
+  const [events, setEvents] = useState<GroupEvent[]>([]);
+  const [eventsUnavailable, setEventsUnavailable] = useState(false);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [draws, setDraws] = useState<Draw[]>([]);
   const [drawsUnavailable, setDrawsUnavailable] = useState(false);
@@ -160,6 +175,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
       setGroup(null);
       setMembers([]);
       setExpenses([]);
+      setEvents([]);
       setSettlements([]);
       setDraws([]);
       setNotFoundError(true);
@@ -167,7 +183,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
     }
 
     // Columnas explícitas sin claim_token; traemos activos y archivados para historial y saldos
-    const [membersRes, expensesRes, settlementsRes, drawsRes] =
+    const [membersRes, expensesWithEventRes, settlementsRes, drawsRes, eventsRes] =
       await Promise.all([
         supabase
           .from('group_members')
@@ -179,7 +195,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
         supabase
           .from('expenses')
           .select(
-            'id, group_id, paid_by_member_id, created_by_user_id, updated_by_user_id, title, amount_cents, split_type, expense_date, created_at, updated_at'
+            'id, group_id, event_id, paid_by_member_id, created_by_user_id, updated_by_user_id, title, amount_cents, split_type, expense_date, created_at, updated_at'
           )
           .eq('group_id', id)
           .order('expense_date', { ascending: false })
@@ -199,14 +215,58 @@ export function GroupShell({ children }: { children: ReactNode }) {
           )
           .eq('group_id', id)
           .order('created_at', { ascending: false }),
+        supabase
+          .from('group_events')
+          .select(
+            'id, group_id, title, event_date, created_by_user_id, created_at'
+          )
+          .eq('group_id', id)
+          .order('event_date', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false }),
       ]);
 
     if (membersRes.error) throw membersRes.error;
-    if (expensesRes.error) throw expensesRes.error;
     if (settlementsRes.error) throw settlementsRes.error;
 
+    let rawExpenses: Expense[] = [];
+    let isEventsMissing = false;
+
+    if (expensesWithEventRes.error) {
+      if (isMissingSchemaError(expensesWithEventRes.error, 'event_id')) {
+        isEventsMissing = true;
+        const fallbackExpensesRes = await supabase
+          .from('expenses')
+          .select(
+            'id, group_id, paid_by_member_id, created_by_user_id, updated_by_user_id, title, amount_cents, split_type, expense_date, created_at, updated_at'
+          )
+          .eq('group_id', id)
+          .order('expense_date', { ascending: false })
+          .order('created_at', { ascending: false });
+        if (fallbackExpensesRes.error) throw fallbackExpensesRes.error;
+        rawExpenses = ((fallbackExpensesRes.data ?? []) as Omit<Expense, 'event_id'>[]).map(
+          (exp) => ({ ...exp, event_id: null })
+        );
+      } else {
+        throw expensesWithEventRes.error;
+      }
+    } else {
+      rawExpenses = (expensesWithEventRes.data ?? []) as Expense[];
+    }
+
+    if (eventsRes.error) {
+      if (isMissingSchemaError(eventsRes.error, 'group_events')) {
+        isEventsMissing = true;
+        setEvents([]);
+      } else {
+        throw eventsRes.error;
+      }
+    } else {
+      setEvents((eventsRes.data ?? []) as GroupEvent[]);
+    }
+    setEventsUnavailable(isEventsMissing);
+
     if (drawsRes.error) {
-      if (isMissingDrawsTableError(drawsRes.error)) {
+      if (isMissingSchemaError(drawsRes.error, 'draws')) {
         setDrawsUnavailable(true);
         setDraws([]);
       } else {
@@ -217,7 +277,6 @@ export function GroupShell({ children }: { children: ReactNode }) {
       setDraws((drawsRes.data ?? []) as Draw[]);
     }
 
-    const rawExpenses = (expensesRes.data ?? []) as Expense[];
     const expenseIds = rawExpenses.map((e) => e.id);
 
     let splitsByExpense = new Map<string, ExpenseSplit[]>();
@@ -336,6 +395,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
     setGroup(null);
     setMembers([]);
     setExpenses([]);
+    setEvents([]);
     setSettlements([]);
     setDraws([]);
     router.replace('/');
@@ -359,6 +419,8 @@ export function GroupShell({ children }: { children: ReactNode }) {
       mySeat,
       isAdmin,
       expenses,
+      events,
+      eventsUnavailable,
       settlements,
       draws,
       drawsUnavailable,
@@ -380,6 +442,8 @@ export function GroupShell({ children }: { children: ReactNode }) {
     mySeat,
     isAdmin,
     expenses,
+    events,
+    eventsUnavailable,
     settlements,
     draws,
     drawsUnavailable,

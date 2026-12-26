@@ -16,12 +16,14 @@ import {
 import {
   centsToInputValue,
   formatMoney,
+  formatShortDate,
   getTodayLocalISO,
   splitEqually,
 } from '../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
 import type {
   ExpenseWithSplits,
+  GroupEvent,
   Member,
   SplitInput,
   SplitType,
@@ -34,6 +36,9 @@ type ExpenseFormProps = {
   groupId: string;
   currency: string;
   members: Member[];
+  events?: GroupEvent[];
+  eventsUnavailable?: boolean;
+  defaultEventId?: string | null;
   mySeatId: string | null;
   initialExpense?: ExpenseWithSplits | null;
   onSaved: () => Promise<void>;
@@ -58,6 +63,9 @@ export function ExpenseForm({
   groupId,
   currency,
   members,
+  events = [],
+  eventsUnavailable = false,
+  defaultEventId = null,
   mySeatId,
   initialExpense = null,
   onSaved,
@@ -86,6 +94,9 @@ export function ExpenseForm({
   );
   const [expenseDate, setExpenseDate] = useState(
     initialExpense?.expense_date ?? getTodayLocalISO()
+  );
+  const [eventId, setEventId] = useState<string>(
+    initialExpense?.event_id ?? defaultEventId ?? ''
   );
   const [paidByMemberId, setPaidByMemberId] = useState(
     initialExpense?.paid_by_member_id ??
@@ -741,6 +752,9 @@ export function ExpenseForm({
 
       await ensureAnonymousSession();
 
+      const eventParam =
+        !eventsUnavailable || eventId ? { p_event_id: eventId || null } : {};
+
       if (initialExpense) {
         const { error: rpcError } = await supabase.rpc(
           'update_expense_with_splits',
@@ -752,6 +766,7 @@ export function ExpenseForm({
             p_split_type: dbSplitType,
             p_expense_date: expenseDate || getTodayLocalISO(),
             p_splits: finalSplits,
+            ...eventParam,
           }
         );
         if (rpcError) throw rpcError;
@@ -766,6 +781,7 @@ export function ExpenseForm({
             p_split_type: dbSplitType,
             p_expense_date: expenseDate || getTodayLocalISO(),
             p_splits: finalSplits,
+            ...eventParam,
           }
         );
         if (rpcError) throw rpcError;
@@ -996,6 +1012,31 @@ export function ExpenseForm({
           </button>
         </div>
 
+        {(events.length > 0 || Boolean(defaultEventId) || Boolean(initialExpense?.event_id)) && (
+          <div>
+            <label
+              htmlFor="expense-event"
+              className="mb-1 block text-xs text-text-muted"
+            >
+              Juntada
+            </label>
+            <select
+              id="expense-event"
+              value={eventId}
+              onChange={(e) => setEventId(e.target.value)}
+              className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent-bright focus:outline-none"
+            >
+              <option value="">Ninguna</option>
+              {events.map((ev) => (
+                <option key={ev.id} value={ev.id}>
+                  {ev.title}
+                  {ev.event_date ? ` (${formatShortDate(ev.event_date)})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div>
           <label
             htmlFor="expense-payer"
@@ -1106,6 +1147,7 @@ export function ExpenseForm({
                           name={member.display_name}
                           seed={member.id}
                           size="xs"
+                          claimed={member.user_id !== null}
                         />
                         <span className="truncate">
                           {member.display_name}
@@ -1284,6 +1326,7 @@ export function ExpenseForm({
                           name={member.display_name}
                           seed={member.id}
                           size="xs"
+                          claimed={member.user_id !== null}
                         />
 
                         <div className="min-w-0">

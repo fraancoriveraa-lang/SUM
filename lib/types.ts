@@ -24,9 +24,19 @@ export type Member = {
 
 export type SplitType = 'equal' | 'exact';
 
+export type GroupEvent = {
+  id: string;
+  group_id: string;
+  title: string;
+  event_date: string | null;
+  created_by_user_id: string | null;
+  created_at: string;
+};
+
 export type Expense = {
   id: string;
   group_id: string;
+  event_id: string | null;
   paid_by_member_id: string;
   created_by_user_id: string | null;
   updated_by_user_id: string | null;

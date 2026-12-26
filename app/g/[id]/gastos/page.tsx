@@ -22,6 +22,8 @@ function GroupExpensesContent() {
     mySeat,
     members,
     expenses,
+    events,
+    eventsUnavailable,
     settlements,
     reload,
     setError,
@@ -96,6 +98,8 @@ function GroupExpensesContent() {
           mySeatId={mySeat?.id ?? null}
           members={members}
           expenses={expenses}
+          events={events}
+          eventsUnavailable={eventsUnavailable}
           initialOpenCreate={initialOpenCreate}
           onReload={reload}
           onError={setError}

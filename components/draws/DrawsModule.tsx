@@ -38,6 +38,7 @@ const SPARKS = [
 export function DrawsModule() {
   const {
     group,
+    members,
     activeMembers,
     isAdmin,
     draws,
@@ -46,6 +47,19 @@ export function DrawsModule() {
     onDrawDeleted,
     setError,
   } = useGroupContext();
+
+  const memberById = useMemo(() => {
+    const map = new Map<string, (typeof members)[number]>();
+    for (const m of members) {
+      map.set(m.id, m);
+    }
+    return map;
+  }, [members]);
+
+  function isMemberClaimed(memberId: string): boolean {
+    const found = memberById.get(memberId);
+    return found ? found.user_id !== null : true;
+  }
 
   const orderedActiveMembers = useMemo(
     () =>
@@ -382,6 +396,7 @@ export function DrawsModule() {
                       name={winner.display_name}
                       seed={winner.member_id}
                       size="xs"
+                      claimed={isMemberClaimed(winner.member_id)}
                     />
                     {winner.display_name}
                   </span>
@@ -509,6 +524,12 @@ export function DrawsModule() {
                       >
                         {checked ? '✓' : ''}
                       </span>
+                      <MemberAvatar
+                        name={member.display_name}
+                        seed={member.id}
+                        size="xs"
+                        claimed={member.user_id !== null}
+                      />
                       <span className="truncate">{member.display_name}</span>
                     </button>
                   );

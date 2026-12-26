@@ -6,7 +6,7 @@ type AvatarTone = {
   border: string;
 };
 
-// Paleta curada de 8 tonos apagados pensada para #171614 / #22201D
+// Paleta curada de 8 tonos apagados para miembros activos vinculados
 const AVATAR_TONES: readonly AvatarTone[] = [
   { bg: '#4E2D24', fg: '#F1B3A1', border: '#6A3E31' }, // terracota
   { bg: '#4C391D', fg: '#F2C97D', border: '#694F28' }, // ocre
@@ -42,6 +42,7 @@ type MemberAvatarProps = {
   name: string;
   seed?: string;
   size?: 'xs' | 'sm' | 'md';
+  claimed?: boolean;
   dashed?: boolean;
 };
 
@@ -55,10 +56,29 @@ export function MemberAvatar({
   name,
   seed,
   size = 'md',
+  claimed = true,
   dashed = false,
 }: MemberAvatarProps) {
-  const tone = getAvatarTone(seed ?? name);
   const initials = getInitials(name);
+
+  if (!claimed) {
+    return (
+      <span
+        aria-hidden="true"
+        style={{
+          backgroundColor: '#0F0D0D',
+          color: 'var(--text-muted)',
+          border:
+            '1.5px dashed color-mix(in oklab, var(--text-muted) 65%, transparent)',
+        }}
+        className={`inline-flex shrink-0 items-center justify-center rounded-full font-display font-bold tracking-tight select-none ${SIZE_CLASSES[size]}`}
+      >
+        {initials}
+      </span>
+    );
+  }
+
+  const tone = getAvatarTone(seed ?? name);
 
   return (
     <span

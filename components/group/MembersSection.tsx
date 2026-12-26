@@ -394,7 +394,7 @@ export function MembersSection({
                       name={member.display_name}
                       seed={member.id}
                       size="md"
-                      dashed={!isClaimed}
+                      claimed={isClaimed}
                     />
 
                     <div className="min-w-0">

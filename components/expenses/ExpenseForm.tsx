@@ -17,9 +17,10 @@ import {
 } from '../../lib/math-input';
 import {
   centsToInputValue,
+  formatEventDateRange,
   formatMoney,
-  formatShortDate,
   getTodayLocalISO,
+  sortEventsByPriority,
   splitEqually,
 } from '../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
@@ -111,6 +112,7 @@ export function ExpenseForm({
   const [showInlineEventCreator, setShowInlineEventCreator] = useState(false);
   const [inlineEventTitle, setInlineEventTitle] = useState('');
   const [inlineEventDate, setInlineEventDate] = useState('');
+  const [inlineEventEndDate, setInlineEventEndDate] = useState('');
   const [creatingInlineEvent, setCreatingInlineEvent] = useState(false);
   const [inlineEventError, setInlineEventError] = useState<string | null>(null);
   const [paidByMemberId, setPaidByMemberId] = useState(
@@ -182,14 +184,7 @@ export function ExpenseForm({
     for (const ev of localCreatedEvents) {
       byId.set(ev.id, ev);
     }
-    return Array.from(byId.values()).sort((a, b) => {
-      if (a.event_date && b.event_date && a.event_date !== b.event_date) {
-        return b.event_date.localeCompare(a.event_date);
-      }
-      if (a.event_date && !b.event_date) return -1;
-      if (!a.event_date && b.event_date) return 1;
-      return b.created_at.localeCompare(a.created_at);
-    });
+    return sortEventsByPriority(Array.from(byId.values()));
   }, [events, localCreatedEvents]);
 
   useEffect(() => {
@@ -224,6 +219,17 @@ export function ExpenseForm({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [showInlineEventCreator, creatingInlineEvent, submitting, onCancel]);
 
+  function handleInlineStartDateChange(nextStart: string) {
+    setInlineEventDate(nextStart);
+    if (!nextStart) {
+      setInlineEventEndDate('');
+      return;
+    }
+    if (inlineEventEndDate && nextStart > inlineEventEndDate) {
+      setInlineEventEndDate('');
+    }
+  }
+
   async function handleCreateInlineEvent() {
     if (!supabase || creatingInlineEvent) return;
 
@@ -233,24 +239,47 @@ export function ExpenseForm({
       return;
     }
 
+    const startVal = inlineEventDate.trim() || null;
+    const endVal = inlineEventEndDate.trim() || null;
+
+    if (endVal && !startVal) {
+      setInlineEventError(
+        'Indica la fecha de inicio antes de elegir la fecha de fin.'
+      );
+      return;
+    }
+    if (endVal && startVal && endVal < startVal) {
+      setInlineEventError('La fecha de fin no puede ser anterior al inicio.');
+      return;
+    }
+
     try {
       setCreatingInlineEvent(true);
       setInlineEventError(null);
 
       await ensureAnonymousSession();
 
+      const payload: Record<string, unknown> = {
+        p_group_id: groupId,
+        p_title: trimmedTitle,
+        p_event_date: startVal,
+      };
+      if (endVal !== null) {
+        payload.p_end_date = endVal;
+      }
+
       const { data, error: rpcError } = await supabase.rpc(
         'create_group_event',
-        {
-          p_group_id: groupId,
-          p_title: trimmedTitle,
-          p_event_date: inlineEventDate.trim() || null,
-        }
+        payload
       );
 
       if (rpcError) throw rpcError;
 
-      const created = data as GroupEvent;
+      const rawCreated = data as GroupEvent;
+      const created: GroupEvent = {
+        ...rawCreated,
+        end_date: rawCreated.end_date ?? null,
+      };
       setLocalCreatedEvents((prev) => [
         created,
         ...prev.filter((ev) => ev.id !== created.id),
@@ -259,6 +288,7 @@ export function ExpenseForm({
       setEventId(created.id);
       setInlineEventTitle('');
       setInlineEventDate('');
+      setInlineEventEndDate('');
       setInlineEventError(null);
       setShowInlineEventCreator(false);
     } catch (err) {
@@ -1177,12 +1207,18 @@ export function ExpenseForm({
               className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent-bright focus:outline-none"
             >
               <option value="">Ninguno</option>
-              {availableEvents.map((ev) => (
-                <option key={ev.id} value={ev.id}>
-                  {ev.title}
-                  {ev.event_date ? ` (${formatShortDate(ev.event_date)})` : ''}
-                </option>
-              ))}
+              {availableEvents.map((ev) => {
+                const dateLabel = formatEventDateRange(
+                  ev.event_date,
+                  ev.end_date
+                );
+                return (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title}
+                    {dateLabel ? ` (${dateLabel})` : ''}
+                  </option>
+                );
+              })}
             </select>
 
             {showInlineEventCreator && (
@@ -1227,29 +1263,52 @@ export function ExpenseForm({
                   className="w-full rounded-lg border border-border bg-surface-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
                 />
 
-                <div className="flex items-center gap-2">
-                  <input
-                    type="date"
-                    aria-label="Fecha del evento (opcional)"
-                    value={inlineEventDate}
-                    onChange={(e) => setInlineEventDate(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        handleCreateInlineEvent();
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-text-muted">
+                      Inicio
+                    </label>
+                    <input
+                      type="date"
+                      aria-label="Inicio del evento (opcional)"
+                      value={inlineEventDate}
+                      onChange={(e) =>
+                        handleInlineStartDateChange(e.target.value)
                       }
-                    }}
-                    className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-xs text-text focus:border-accent-bright focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={creatingInlineEvent}
-                    onClick={handleCreateInlineEvent}
-                    className="shrink-0 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
-                  >
-                    {creatingInlineEvent ? 'Creando...' : 'Crear'}
-                  </button>
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleCreateInlineEvent();
+                        }
+                      }}
+                      className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-text-muted">
+                      Fin
+                    </label>
+                    <input
+                      type="date"
+                      aria-label="Fin del evento (opcional)"
+                      min={inlineEventDate || undefined}
+                      disabled={!inlineEventDate}
+                      value={inlineEventEndDate}
+                      onChange={(e) => setInlineEventEndDate(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleCreateInlineEvent();
+                        }
+                      }}
+                      className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     disabled={creatingInlineEvent}
@@ -1257,11 +1316,20 @@ export function ExpenseForm({
                       setShowInlineEventCreator(false);
                       setInlineEventTitle('');
                       setInlineEventDate('');
+                      setInlineEventEndDate('');
                       setInlineEventError(null);
                     }}
-                    className="shrink-0 rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-xs font-medium text-text-muted transition hover:text-text disabled:opacity-50"
+                    className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-text-muted transition hover:text-text disabled:opacity-50"
                   >
                     Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creatingInlineEvent}
+                    onClick={handleCreateInlineEvent}
+                    className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
+                  >
+                    {creatingInlineEvent ? 'Creando...' : 'Crear'}
                   </button>
                 </div>
               </div>

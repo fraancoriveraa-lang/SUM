@@ -308,15 +308,20 @@ export function BalancesTab({
   return (
     <div className="space-y-6">
       <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-sm font-bold text-text-muted">
-            Por saldar
-          </h2>
-          {transfers.length > 0 && (
-            <span className="text-xs tabular-nums text-text-muted">
-              {transfers.length}
-            </span>
-          )}
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-sm font-bold text-text-muted">
+              Por saldar
+            </h2>
+            {transfers.length > 0 && (
+              <span className="text-xs tabular-nums text-text-muted">
+                ({transfers.length})
+              </span>
+            )}
+          </div>
+          <span className="rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-text-muted">
+            Moneda: {currency}
+          </span>
         </div>
 
         {transfers.length === 0 ? (

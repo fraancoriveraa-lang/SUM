@@ -5,11 +5,28 @@ import type { DrawPersonSnapshot } from '../../lib/types';
 
 type RouletteWheelProps = {
   participants: DrawPersonSnapshot[];
-  winnerId: string;
+  winner: DrawPersonSnapshot | null;
   revealed: boolean;
   onRevealComplete: () => void;
   onSkip: () => void;
 };
+
+function isSameDrawEntry(
+  a: DrawPersonSnapshot,
+  b: DrawPersonSnapshot | null
+): boolean {
+  if (!b) return false;
+  if (a.member_id !== null && b.member_id !== null) {
+    return a.member_id === b.member_id;
+  }
+  if (a.member_id === null && b.member_id === null) {
+    return (
+      a.display_name.trim().toLowerCase() ===
+      b.display_name.trim().toLowerCase()
+    );
+  }
+  return false;
+}
 
 // Paleta curada de bar/vermutería acorde a Bar luz roja (#151212 / #1E1A1A)
 const SLICE_COLORS = [
@@ -63,7 +80,7 @@ function truncateLabel(name: string, maxLen: number): string {
 
 export function RouletteWheel({
   participants,
-  winnerId,
+  winner,
   revealed,
   onRevealComplete,
   onSkip,
@@ -74,13 +91,13 @@ export function RouletteWheel({
   const targetDeg = useMemo(() => {
     const winnerIndex = Math.max(
       0,
-      participants.findIndex((p) => p.member_id === winnerId)
+      participants.findIndex((p) => isSameDrawEntry(p, winner))
     );
     const centerDeg = (winnerIndex + 0.5) * sliceDeg;
     const jitter = (Math.random() - 0.5) * sliceDeg * 0.5;
     const finalMod = (((360 - centerDeg + jitter) % 360) + 360) % 360;
     return 5 * 360 + finalMod;
-  }, [participants, winnerId, sliceDeg]);
+  }, [participants, winner, sliceDeg]);
 
   const [rotation, setRotation] = useState(0);
   const [instant, setInstant] = useState(false);
@@ -124,7 +141,7 @@ export function RouletteWheel({
 
   return (
     <div className="flex flex-col items-center">
-      <div className="relative mx-auto w-full max-w-[290px]">
+      <div className="relative mx-auto w-full max-w-[260px] sm:max-w-[280px]">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute top-0 left-1/2 z-10 -translate-x-1/2 -translate-y-1"
@@ -170,10 +187,10 @@ export function RouletteWheel({
               }
 
               const isWinnerHighlighted =
-                revealed && person.member_id === winnerId;
+                revealed && isSameDrawEntry(person, winner);
 
               return (
-                <g key={person.member_id}>
+                <g key={person.member_id ?? `item-${index}-${person.display_name}`}>
                   <path
                     d={describeSlicePath(cx, cy, r, startDeg, endDeg)}
                     fill={fill}
@@ -215,7 +232,7 @@ export function RouletteWheel({
         <button
           type="button"
           onClick={handleSkip}
-          className="mt-3 rounded-xl border border-border bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-text-muted transition hover:text-text"
+          className="mt-4 rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-text transition hover:border-text-muted/60"
         >
           Saltar
         </button>

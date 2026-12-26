@@ -24,11 +24,14 @@ export type Member = {
 
 export type SplitType = 'equal' | 'exact';
 
+export type EventTimeStatus = 'ongoing' | 'upcoming' | 'past' | 'undated';
+
 export type GroupEvent = {
   id: string;
   group_id: string;
   title: string;
   event_date: string | null;
+  end_date: string | null;
   created_by_user_id: string | null;
   created_at: string;
 };
@@ -97,15 +100,17 @@ export type SuggestedTransfer = {
   amount_cents: number;
 };
 
+export type DrawType = 'members' | 'items';
+
 export type DrawPersonSnapshot = {
-  member_id: string;
+  member_id: string | null;
   display_name: string;
 };
 
 export type Draw = {
   id: string;
   group_id: string;
-  draw_type: 'members';
+  draw_type: DrawType;
   title: string;
   participants: DrawPersonSnapshot[];
   winners: DrawPersonSnapshot[];
@@ -114,4 +119,41 @@ export type Draw = {
   created_by_user_id: string | null;
   created_by_name: string;
   created_at: string;
+};
+
+export type SecretSantaParticipant = {
+  member_id: string;
+  display_name: string;
+};
+
+export type SecretSantaExclusion = {
+  a_member_id: string;
+  b_member_id: string;
+};
+
+export type SecretSanta = {
+  id: string;
+  group_id: string;
+  event_id: string | null;
+  title: string;
+  budget_label: string | null;
+  participants: SecretSantaParticipant[];
+  exclusions: SecretSantaExclusion[];
+  excluded_previous_id: string | null;
+  created_by_user_id: string | null;
+  created_by_name: string;
+  created_at: string;
+};
+
+export type SecretSantaHint = {
+  secret_santa_id: string;
+  member_id: string;
+  hint_text: string;
+  updated_at: string;
+};
+
+export type SecretSantaAssignmentResult = {
+  receiver_member_id: string;
+  receiver_name: string;
+  hint_text: string | null;
 };

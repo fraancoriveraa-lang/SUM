@@ -25,6 +25,7 @@ export function EventFormModal({
   const [mounted, setMounted] = useState(false);
   const [title, setTitle] = useState('');
   const [eventDate, setEventDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -37,6 +38,7 @@ export function EventFormModal({
     if (!open) return;
     setTitle(initialEvent?.title ?? '');
     setEventDate(initialEvent?.event_date ?? '');
+    setEndDate(initialEvent?.end_date ?? '');
     setError(null);
 
     requestAnimationFrame(() => {
@@ -59,6 +61,17 @@ export function EventFormModal({
     return null;
   }
 
+  function handleStartDateChange(nextStart: string) {
+    setEventDate(nextStart);
+    if (!nextStart) {
+      setEndDate('');
+      return;
+    }
+    if (endDate && nextStart > endDate) {
+      setEndDate('');
+    }
+  }
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!supabase) return;
@@ -69,6 +82,18 @@ export function EventFormModal({
       return;
     }
 
+    const startVal = eventDate.trim() || null;
+    const endVal = endDate.trim() || null;
+
+    if (endVal && !startVal) {
+      setError('Indica la fecha de inicio antes de elegir la fecha de fin.');
+      return;
+    }
+    if (endVal && startVal && endVal < startVal) {
+      setError('La fecha de fin no puede ser anterior al inicio.');
+      return;
+    }
+
     try {
       setSubmitting(true);
       setError(null);
@@ -76,27 +101,37 @@ export function EventFormModal({
       await ensureAnonymousSession();
 
       if (initialEvent) {
+        const payload: Record<string, unknown> = {
+          p_event_id: initialEvent.id,
+          p_title: trimmedTitle,
+          p_event_date: startVal,
+        };
+        if (endVal !== null || initialEvent.end_date !== null) {
+          payload.p_end_date = endVal;
+        }
         const { data, error: rpcError } = await supabase.rpc(
           'update_group_event',
-          {
-            p_event_id: initialEvent.id,
-            p_title: trimmedTitle,
-            p_event_date: eventDate.trim() || null,
-          }
+          payload
         );
         if (rpcError) throw rpcError;
-        await onSaved(data as GroupEvent);
+        const saved = data as GroupEvent;
+        await onSaved({ ...saved, end_date: saved.end_date ?? null });
       } else {
+        const payload: Record<string, unknown> = {
+          p_group_id: groupId,
+          p_title: trimmedTitle,
+          p_event_date: startVal,
+        };
+        if (endVal !== null) {
+          payload.p_end_date = endVal;
+        }
         const { data, error: rpcError } = await supabase.rpc(
           'create_group_event',
-          {
-            p_group_id: groupId,
-            p_title: trimmedTitle,
-            p_event_date: eventDate.trim() || null,
-          }
+          payload
         );
         if (rpcError) throw rpcError;
-        await onSaved(data as GroupEvent);
+        const saved = data as GroupEvent;
+        await onSaved({ ...saved, end_date: saved.end_date ?? null });
       }
     } catch (err) {
       setError(
@@ -168,31 +203,62 @@ export function EventFormModal({
             />
           </div>
 
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label
-                htmlFor="event-date"
-                className="block text-xs text-text-muted"
-              >
-                Fecha (opcional)
-              </label>
-              {eventDate && (
-                <button
-                  type="button"
-                  onClick={() => setEventDate('')}
-                  className="text-[11px] text-text-muted hover:text-text"
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-1">
+                <label
+                  htmlFor="event-date"
+                  className="block text-xs text-text-muted"
                 >
-                  Quitar fecha
-                </button>
-              )}
+                  Inicio
+                </label>
+                {eventDate && (
+                  <button
+                    type="button"
+                    onClick={() => handleStartDateChange('')}
+                    className="text-[11px] text-text-muted hover:text-text"
+                  >
+                    Quitar
+                  </button>
+                )}
+              </div>
+              <input
+                id="event-date"
+                type="date"
+                value={eventDate}
+                onChange={(e) => handleStartDateChange(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-xs text-text focus:border-accent-bright focus:outline-none"
+              />
             </div>
-            <input
-              id="event-date"
-              type="date"
-              value={eventDate}
-              onChange={(e) => setEventDate(e.target.value)}
-              className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent-bright focus:outline-none"
-            />
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-1">
+                <label
+                  htmlFor="event-end-date"
+                  className="block text-xs text-text-muted"
+                >
+                  Fin
+                </label>
+                {endDate && (
+                  <button
+                    type="button"
+                    onClick={() => setEndDate('')}
+                    className="text-[11px] text-text-muted hover:text-text"
+                  >
+                    Quitar
+                  </button>
+                )}
+              </div>
+              <input
+                id="event-end-date"
+                type="date"
+                min={eventDate || undefined}
+                disabled={!eventDate}
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-xs text-text focus:border-accent-bright focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+              />
+            </div>
           </div>
 
           <div className="flex gap-2 pt-1">

@@ -1,6 +1,8 @@
 import type {
   EventMemberSummary,
+  EventTimeStatus,
   ExpenseWithSplits,
+  GroupEvent,
   MemberBalance,
   Settlement,
   SplitInput,
@@ -172,6 +174,136 @@ export function formatShortDate(isoDate: string): string {
   const parts = isoDate.split('-');
   if (parts.length !== 3) return isoDate;
   return `${parts[2]}/${parts[1]}`;
+}
+
+function parseIsoDateParts(
+  isoDate: string
+): { year: number; yy: string; month: string; day: string } | null {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return null;
+  const [y, m, d] = parts;
+  if (!/^\d{4}$/.test(y) || !/^\d{2}$/.test(m) || !/^\d{2}$/.test(d)) {
+    return null;
+  }
+  return {
+    year: Number(y),
+    yy: y.slice(-2),
+    month: m,
+    day: d,
+  };
+}
+
+/**
+ * Formatea una fecha o rango YYYY-MM-DD de evento sin pasar por Date UTC.
+ * - Sin fecha -> null
+ * - Solo inicio (o fin igual al inicio) -> "31/12" (o "31/12/27" si difiere del año actual)
+ * - Con rango -> "10/01 – 15/01" (agregando /AA a cada extremo cuyo año difiera del actual)
+ */
+export function formatEventDateRange(
+  eventDate: string | null | undefined,
+  endDate?: string | null,
+  referenceYear?: number
+): string | null {
+  if (!eventDate) return null;
+
+  const currentYear = referenceYear ?? new Date().getFullYear();
+
+  const formatSingle = (iso: string): string => {
+    const parsed = parseIsoDateParts(iso);
+    if (!parsed) return iso;
+    return parsed.year === currentYear
+      ? `${parsed.day}/${parsed.month}`
+      : `${parsed.day}/${parsed.month}/${parsed.yy}`;
+  };
+
+  if (!endDate || endDate === eventDate) {
+    return formatSingle(eventDate);
+  }
+
+  return `${formatSingle(eventDate)} – ${formatSingle(endDate)}`;
+}
+
+/**
+ * Clasifica un evento comparando strings YYYY-MM-DD contra la fecha local del dispositivo.
+ */
+export function getEventTimeStatus(
+  eventDate: string | null | undefined,
+  endDate?: string | null,
+  todayStr: string = getTodayLocalISO()
+): EventTimeStatus {
+  if (!eventDate) return 'undated';
+  const effectiveEnd =
+    endDate && endDate >= eventDate ? endDate : eventDate;
+  if (eventDate <= todayStr && effectiveEnd >= todayStr) {
+    return 'ongoing';
+  }
+  if (eventDate > todayStr) {
+    return 'upcoming';
+  }
+  return 'past';
+}
+
+export function isEventActiveStatus(status: EventTimeStatus): boolean {
+  return status === 'ongoing' || status === 'upcoming';
+}
+
+const EVENT_STATUS_RANK: Record<EventTimeStatus, number> = {
+  ongoing: 0,
+  upcoming: 1,
+  past: 2,
+  undated: 3,
+};
+
+/**
+ * Ordena eventos por prioridad temporal:
+ * 1) ongoing (inicio más temprano / fin más temprano primero)
+ * 2) upcoming (event_date asc — más próximo primero)
+ * 3) past (coalesce(end_date, event_date) desc — más reciente primero)
+ * 4) undated (created_at desc)
+ */
+export function sortEventsByPriority(
+  events: GroupEvent[],
+  todayStr: string = getTodayLocalISO()
+): GroupEvent[] {
+  return [...events].sort((a, b) => {
+    const statusA = getEventTimeStatus(a.event_date, a.end_date, todayStr);
+    const statusB = getEventTimeStatus(b.event_date, b.end_date, todayStr);
+
+    const rankDiff = EVENT_STATUS_RANK[statusA] - EVENT_STATUS_RANK[statusB];
+    if (rankDiff !== 0) return rankDiff;
+
+    if (statusA === 'ongoing') {
+      const startDiff = (a.event_date ?? '').localeCompare(b.event_date ?? '');
+      if (startDiff !== 0) return startDiff;
+      const endA = a.end_date ?? a.event_date ?? '';
+      const endB = b.end_date ?? b.event_date ?? '';
+      const endDiff = endA.localeCompare(endB);
+      if (endDiff !== 0) return endDiff;
+      return b.created_at.localeCompare(a.created_at);
+    }
+
+    if (statusA === 'upcoming') {
+      const startDiff = (a.event_date ?? '').localeCompare(b.event_date ?? '');
+      if (startDiff !== 0) return startDiff;
+      const endA = a.end_date ?? a.event_date ?? '';
+      const endB = b.end_date ?? b.event_date ?? '';
+      const endDiff = endA.localeCompare(endB);
+      if (endDiff !== 0) return endDiff;
+      return b.created_at.localeCompare(a.created_at);
+    }
+
+    if (statusA === 'past') {
+      const endA = a.end_date ?? a.event_date ?? '';
+      const endB = b.end_date ?? b.event_date ?? '';
+      const endDiff = endB.localeCompare(endA);
+      if (endDiff !== 0) return endDiff;
+      const startDiff = (b.event_date ?? '').localeCompare(a.event_date ?? '');
+      if (startDiff !== 0) return startDiff;
+      return b.created_at.localeCompare(a.created_at);
+    }
+
+    return b.created_at.localeCompare(a.created_at);
+  });
 }
 
 /**

@@ -20,6 +20,8 @@ import type {
   Group,
   GroupEvent,
   Member,
+  SecretSanta,
+  SecretSantaHint,
   Settlement,
 } from '../../lib/types';
 import { getErrorMessage } from '../../lib/utils';
@@ -37,6 +39,9 @@ type GroupContextValue = {
   settlements: Settlement[];
   draws: Draw[];
   drawsUnavailable: boolean;
+  secretSantas: SecretSanta[];
+  secretSantaHints: SecretSantaHint[];
+  secretSantasUnavailable: boolean;
   error: string | null;
   setError: (message: string | null) => void;
   reload: () => Promise<void>;
@@ -46,6 +51,13 @@ type GroupContextValue = {
   onEventCreated: (event: GroupEvent) => void;
   onDrawCreated: (draw: Draw) => void;
   onDrawDeleted: (drawId: string) => void;
+  onSecretSantaCreated: (game: SecretSanta) => void;
+  onSecretSantaDeleted: (secretSantaId: string) => void;
+  onSecretSantaHintSaved: (
+    secretSantaId: string,
+    memberId: string,
+    hint: SecretSantaHint | null
+  ) => void;
   onGroupDeleted: () => void;
 };
 
@@ -154,6 +166,11 @@ export function GroupShell({ children }: { children: ReactNode }) {
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [draws, setDraws] = useState<Draw[]>([]);
   const [drawsUnavailable, setDrawsUnavailable] = useState(false);
+  const [secretSantas, setSecretSantas] = useState<SecretSanta[]>([]);
+  const [secretSantaHints, setSecretSantaHints] = useState<SecretSantaHint[]>(
+    []
+  );
+  const [secretSantasUnavailable, setSecretSantasUnavailable] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState(false);
@@ -179,13 +196,21 @@ export function GroupShell({ children }: { children: ReactNode }) {
       setEvents([]);
       setSettlements([]);
       setDraws([]);
+      setSecretSantas([]);
+      setSecretSantaHints([]);
       setNotFoundError(true);
       return;
     }
 
     // Columnas explícitas sin claim_token; traemos activos y archivados para historial y saldos
-    const [membersRes, expensesWithEventRes, settlementsRes, drawsRes, eventsRes] =
-      await Promise.all([
+    const [
+      membersRes,
+      expensesWithEventRes,
+      settlementsRes,
+      drawsRes,
+      eventsRes,
+      secretSantasRes,
+    ] = await Promise.all([
         supabase
           .from('group_members')
           .select(
@@ -219,10 +244,17 @@ export function GroupShell({ children }: { children: ReactNode }) {
         supabase
           .from('group_events')
           .select(
-            'id, group_id, title, event_date, created_by_user_id, created_at'
+            'id, group_id, title, event_date, end_date, created_by_user_id, created_at'
           )
           .eq('group_id', id)
           .order('event_date', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('secret_santas')
+          .select(
+            'id, group_id, event_id, title, budget_label, participants, exclusions, excluded_previous_id, created_by_user_id, created_by_name, created_at'
+          )
+          .eq('group_id', id)
           .order('created_at', { ascending: false }),
       ]);
 
@@ -255,14 +287,42 @@ export function GroupShell({ children }: { children: ReactNode }) {
     }
 
     if (eventsRes.error) {
-      if (isMissingSchemaError(eventsRes.error, 'group_events')) {
+      if (isMissingSchemaError(eventsRes.error, 'end_date')) {
+        const fallbackEventsRes = await supabase
+          .from('group_events')
+          .select(
+            'id, group_id, title, event_date, created_by_user_id, created_at'
+          )
+          .eq('group_id', id)
+          .order('event_date', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false });
+        if (fallbackEventsRes.error) {
+          if (isMissingSchemaError(fallbackEventsRes.error, 'group_events')) {
+            isEventsMissing = true;
+            setEvents([]);
+          } else {
+            throw fallbackEventsRes.error;
+          }
+        } else {
+          setEvents(
+            ((fallbackEventsRes.data ?? []) as Omit<GroupEvent, 'end_date'>[]).map(
+              (ev) => ({ ...ev, end_date: null })
+            )
+          );
+        }
+      } else if (isMissingSchemaError(eventsRes.error, 'group_events')) {
         isEventsMissing = true;
         setEvents([]);
       } else {
         throw eventsRes.error;
       }
     } else {
-      setEvents((eventsRes.data ?? []) as GroupEvent[]);
+      setEvents(
+        ((eventsRes.data ?? []) as GroupEvent[]).map((ev) => ({
+          ...ev,
+          end_date: ev.end_date ?? null,
+        }))
+      );
     }
     setEventsUnavailable(isEventsMissing);
 
@@ -276,6 +336,40 @@ export function GroupShell({ children }: { children: ReactNode }) {
     } else {
       setDrawsUnavailable(false);
       setDraws((drawsRes.data ?? []) as Draw[]);
+    }
+
+    if (secretSantasRes.error) {
+      if (isMissingSchemaError(secretSantasRes.error, 'secret_santas')) {
+        setSecretSantasUnavailable(true);
+        setSecretSantas([]);
+        setSecretSantaHints([]);
+      } else {
+        throw secretSantasRes.error;
+      }
+    } else {
+      const loadedGames = (secretSantasRes.data ?? []) as SecretSanta[];
+      setSecretSantasUnavailable(false);
+      setSecretSantas(loadedGames);
+
+      const gameIds = loadedGames.map((g) => g.id);
+      if (gameIds.length > 0) {
+        const { data: hintsData, error: hintsError } = await supabase
+          .from('secret_santa_hints')
+          .select('secret_santa_id, member_id, hint_text, updated_at')
+          .in('secret_santa_id', gameIds);
+
+        if (hintsError) {
+          if (isMissingSchemaError(hintsError, 'secret_santa_hints')) {
+            setSecretSantaHints([]);
+          } else {
+            throw hintsError;
+          }
+        } else {
+          setSecretSantaHints((hintsData ?? []) as SecretSantaHint[]);
+        }
+      } else {
+        setSecretSantaHints([]);
+      }
     }
 
     const expenseIds = rawExpenses.map((e) => e.id);
@@ -387,9 +481,13 @@ export function GroupShell({ children }: { children: ReactNode }) {
   }, []);
 
   const handleEventCreated = useCallback((created: GroupEvent) => {
+    const normalized: GroupEvent = {
+      ...created,
+      end_date: created.end_date ?? null,
+    };
     setEventsUnavailable(false);
     setEvents((prev) => {
-      const next = [created, ...prev.filter((e) => e.id !== created.id)];
+      const next = [normalized, ...prev.filter((e) => e.id !== normalized.id)];
       return next.sort((a, b) => {
         if (a.event_date && b.event_date && a.event_date !== b.event_date) {
           return b.event_date.localeCompare(a.event_date);
@@ -410,6 +508,34 @@ export function GroupShell({ children }: { children: ReactNode }) {
     setDraws((prev) => prev.filter((d) => d.id !== drawId));
   }, []);
 
+  const handleSecretSantaCreated = useCallback((created: SecretSanta) => {
+    setSecretSantasUnavailable(false);
+    setSecretSantas((prev) => [
+      created,
+      ...prev.filter((g) => g.id !== created.id),
+    ]);
+  }, []);
+
+  const handleSecretSantaDeleted = useCallback((secretSantaId: string) => {
+    setSecretSantas((prev) => prev.filter((g) => g.id !== secretSantaId));
+    setSecretSantaHints((prev) =>
+      prev.filter((h) => h.secret_santa_id !== secretSantaId)
+    );
+  }, []);
+
+  const handleSecretSantaHintSaved = useCallback(
+    (secretSantaId: string, memberId: string, hint: SecretSantaHint | null) => {
+      setSecretSantaHints((prev) => {
+        const filtered = prev.filter(
+          (h) =>
+            !(h.secret_santa_id === secretSantaId && h.member_id === memberId)
+        );
+        return hint ? [...filtered, hint] : filtered;
+      });
+    },
+    []
+  );
+
   const handleGroupDeleted = useCallback(() => {
     setGroup(null);
     setMembers([]);
@@ -417,6 +543,8 @@ export function GroupShell({ children }: { children: ReactNode }) {
     setEvents([]);
     setSettlements([]);
     setDraws([]);
+    setSecretSantas([]);
+    setSecretSantaHints([]);
     router.replace('/');
   }, [router]);
 
@@ -426,7 +554,8 @@ export function GroupShell({ children }: { children: ReactNode }) {
   const isActivitiesActive =
     pathname.startsWith(`${basePath}/actividades`) ||
     pathname.startsWith(`${basePath}/gastos`) ||
-    pathname.startsWith(`${basePath}/sorteos`);
+    pathname.startsWith(`${basePath}/sorteos`) ||
+    pathname.startsWith(`${basePath}/amigo-invisible`);
 
   const contextValue = useMemo<GroupContextValue | null>(() => {
     if (!group) return null;
@@ -443,6 +572,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
       settlements,
       draws,
       drawsUnavailable,
+      secretSantas,
+      secretSantaHints,
+      secretSantasUnavailable,
       error,
       setError,
       reload,
@@ -452,6 +584,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
       onEventCreated: handleEventCreated,
       onDrawCreated: handleDrawCreated,
       onDrawDeleted: handleDrawDeleted,
+      onSecretSantaCreated: handleSecretSantaCreated,
+      onSecretSantaDeleted: handleSecretSantaDeleted,
+      onSecretSantaHintSaved: handleSecretSantaHintSaved,
       onGroupDeleted: handleGroupDeleted,
     };
   }, [
@@ -467,6 +602,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
     settlements,
     draws,
     drawsUnavailable,
+    secretSantas,
+    secretSantaHints,
+    secretSantasUnavailable,
     error,
     reload,
     handleMemberAdded,
@@ -475,6 +613,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
     handleEventCreated,
     handleDrawCreated,
     handleDrawDeleted,
+    handleSecretSantaCreated,
+    handleSecretSantaDeleted,
+    handleSecretSantaHintSaved,
     handleGroupDeleted,
   ]);
 
@@ -522,7 +663,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
                   {group.name}
                 </h1>
                 <p className="mt-0.5 text-xs tabular-nums text-text-muted">
-                  {group.currency} · {activeMembers.length}{' '}
+                  {activeMembers.length}{' '}
                   {activeMembers.length === 1 ? 'integrante' : 'integrantes'}
                 </p>
               </div>

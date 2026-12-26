@@ -70,7 +70,7 @@ export function FastReveal({
       <button
         type="button"
         onClick={handleSkip}
-        className="mt-3 rounded-xl border border-border bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-text-muted transition hover:text-text"
+        className="mt-4 rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-text transition hover:border-text-muted/60"
       >
         Saltar
       </button>

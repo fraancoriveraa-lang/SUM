@@ -6,12 +6,25 @@ import { useGroupContext } from '../../../../components/group/GroupContext';
 import {
   calculateBalances,
   calculateMinimumTransfers,
+  formatEventDateRange,
   formatMoney,
+  getEventTimeStatus,
+  getTodayLocalISO,
+  isEventActiveStatus,
+  sortEventsByPriority,
 } from '../../../../lib/money';
 
 export default function GroupActivitiesPage() {
-  const { group, members, mySeat, expenses, settlements, draws } =
-    useGroupContext();
+  const {
+    group,
+    members,
+    mySeat,
+    expenses,
+    events,
+    settlements,
+    draws,
+    secretSantas,
+  } = useGroupContext();
 
   const { myNetCents, pendingTransfersCount } = useMemo(() => {
     const balances = calculateBalances(
@@ -28,7 +41,39 @@ export default function GroupActivitiesPage() {
     };
   }, [members, mySeat, expenses, settlements]);
 
+  const todayStr = getTodayLocalISO();
+
+  const topActiveEvent = useMemo(() => {
+    const ordered = sortEventsByPriority(events, todayStr);
+    const first = ordered.find((ev) =>
+      isEventActiveStatus(
+        getEventTimeStatus(ev.event_date, ev.end_date, todayStr)
+      )
+    );
+    if (!first) return null;
+
+    const status = getEventTimeStatus(
+      first.event_date,
+      first.end_date,
+      todayStr
+    );
+    const totalCents = expenses.reduce(
+      (acc, exp) =>
+        exp.event_id === first.id ? acc + Math.trunc(exp.amount_cents) : acc,
+      0
+    );
+    const dateLabel = formatEventDateRange(first.event_date, first.end_date);
+
+    return {
+      event: first,
+      status,
+      totalCents,
+      dateLabel,
+    };
+  }, [events, expenses, todayStr]);
+
   const latestDraw = draws[0] ?? null;
+  const latestSecretSanta = secretSantas[0] ?? null;
   const basePath = `/g/${group.id}`;
 
   return (
@@ -73,6 +118,27 @@ export default function GroupActivitiesPage() {
                     'Sin gastos todavía.'
                   )}
                 </p>
+                {topActiveEvent && (
+                  <p className="mt-1 truncate text-[11px] tabular-nums text-text-muted">
+                    <span
+                      className={
+                        topActiveEvent.status === 'ongoing'
+                          ? 'font-medium text-accent-bright'
+                          : 'font-medium text-text'
+                      }
+                    >
+                      {topActiveEvent.status === 'ongoing'
+                        ? 'En curso'
+                        : 'Próximo'}
+                    </span>
+                    : {topActiveEvent.event.title}
+                    {topActiveEvent.totalCents > 0
+                      ? ` · ${formatMoney(topActiveEvent.totalCents, group.currency)}`
+                      : topActiveEvent.dateLabel
+                        ? ` · ${topActiveEvent.dateLabel}`
+                        : ''}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -107,6 +173,35 @@ export default function GroupActivitiesPage() {
                   ) : (
                     'Sin sorteos todavía.'
                   )}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <span aria-hidden="true" className="text-text-muted">
+            →
+          </span>
+        </div>
+      </Link>
+
+      <Link
+        href={`${basePath}/amigo-invisible`}
+        className="block rounded-2xl border border-border bg-surface p-4 transition hover:border-text-muted/40 hover:bg-surface-elevated/70 active:scale-[0.99]"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-warning/15 font-display text-sm font-bold text-warning">
+                ✦
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold text-text">
+                  Amigo Invisible
+                </p>
+                <p className="mt-0.5 truncate text-xs text-text-muted">
+                  {latestSecretSanta
+                    ? latestSecretSanta.title
+                    : 'Sin juegos todavía'}
                 </p>
               </div>
             </div>

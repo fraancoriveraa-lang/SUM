@@ -42,7 +42,7 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 ## Visión del producto
 SUM es una app web mobile-first que funciona como asistente de actividades para grupos persistentes (coordinación de salidas, viajes, eventos o proyectos recurrentes con fricción mínima desde un link).
 - `/g/[id]` es el hub persistente del grupo con barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**), pensado para sumar módulos de actividades sin romper la navegación.
-- Módulos activos: **Gastos** (split igual/exacto, fórmulas inline, propina +10%, fijar y repartir resto, eventos opcionales en Movimientos sobre la tabla `group_events`, saldos mínimos globales y liquidaciones) y **Sorteos** (ruleta SVG pura o revelación rápida, exclusión de ganadores previos e historial compartible).
+- Módulos activos: **Gastos** (split igual/exacto, fórmulas inline, propina +10%, fijar y repartir resto, eventos opcionales en Movimientos sobre la tabla `group_events`, saldos mínimos globales y liquidaciones), **Sorteos** (integrantes + invitados sueltos sin asiento o modo Opciones libres, ruleta SVG pura o revelación rápida en overlay fijo `fixed inset-0`, exclusión de ganadores previos e historial compartible) y **Amigo Invisible** (emparejamiento privado vía RPC con exclusiones manuales bidireccionales y de ronda previa direccional, revelación individual y pistas públicas del grupo).
 - Idioma de UI y copy: español rioplatense.
 
 ## Stack y entorno
@@ -59,14 +59,15 @@ SUM es una app web mobile-first que funciona como asistente de actividades para 
 - NO renombrar estas variables, NO leer ni commitear `.env.local`, NO exponer claves secretas / `service_role`.
 
 ## Arquitectura modular y rutas
-- `/`: inicio con lista de grupos (si ya tiene 1+, "Mis grupos" arriba y "+ Crear grupo" colapsado abajo) y acceso opcional con Google.
+- `/`: inicio con lista de grupos (si ya tiene 1+, "Mis grupos" arriba sin código de moneda y "+ Crear grupo" colapsado abajo) y acceso opcional con Google.
 - `/auth/callback`: retorno de Google OAuth (PKCE/linkIdentity).
 - `/u/[code]`: invitación con freno anti-duplicados priorizando reclamar asientos libres.
-- `/g/[id]/layout.tsx` + `components/group/GroupContext.tsx`: shell persistente con estado compartido del grupo y barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**).
-  - `/g/[id]` (**Inicio**): resumen accionable de Gastos (cantidad por saldar y tu saldo neto si hay pendientes, o `"Todo saldado"`, sin total histórico + `+ Gasto`), último Sorteo e invitación rápida.
-  - `/g/[id]/actividades` (**Actividades**): catálogo de herramientas del grupo (**Gastos** con estado de pendientes o `"Todo saldado"`, sin total histórico, y **Sorteos**).
-  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (eventos opcionales en acordeones dentro de `Movimientos` sobre `group_events`, con total por evento y bloque colapsable `Resumen del evento` de `Pagó` / `Su parte`; `Saldos` siempre global con `Por saldar`, lista limpia de `Saldos` y acordeones colapsados por defecto `Pagos registrados` y `Resumen histórico` con total acumulado y desglose de gastos/transferencias por integrante; marca `Actividades` como activa).
-  - `/g/[id]/sorteos`: módulo de sorteos (`components/draws/`) con ruleta SVG pura e historial (marca `Actividades` como activa).
+- `/g/[id]/layout.tsx` + `components/group/GroupContext.tsx`: shell persistente con estado compartido del grupo (encabezado sin código de moneda; solo cantidad de integrantes) y barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**).
+  - `/g/[id]` (**Inicio**): resumen accionable de Gastos (cantidad por saldar y tu saldo neto si hay pendientes, o `"Todo saldado"`, sin total histórico + `+ Gasto`), hasta 2 filas compactas de eventos activos (`En curso` / `Próximo`) con su monto individual, último Sorteo, card compacta de Amigo Invisible (solo si ya existe al menos un juego) e invitación rápida.
+  - `/g/[id]/actividades` (**Actividades**): catálogo de herramientas del grupo (**Gastos** con estado de pendientes o `"Todo saldado"`, línea discreta del evento activo más prioritario sin total histórico, **Sorteos** y **Amigo Invisible**).
+  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (eventos opcionales en acordeones dentro de `Movimientos` sobre `group_events` con rango opcional `event_date`..`end_date`, jerarquía visual destacada para eventos activos `'ongoing'`/`'upcoming'` y compacta para `'past'`/`'undated'`/`Sin evento`, y bloque colapsable `Resumen del evento` de `Pagó` / `Su parte`; `Saldos` siempre global con etiqueta discreta de moneda `Moneda: ARS`, `Por saldar`, lista limpia de `Saldos` y acordeones colapsados por defecto `Pagos registrados` y `Resumen histórico`; marca `Actividades` como activa).
+  - `/g/[id]/sorteos`: módulo de sorteos (`components/draws/`) con selector `Integrantes | Opciones`, invitados externos sueltos (`member_id: null` sin crear filas en `group_members`), ruleta SVG pura o reveal rápido en overlay fijo `fixed inset-0` e historial (marca `Actividades` como activa).
+  - `/g/[id]/amigo-invisible`: módulo de Amigo Invisible (`components/secret-santa/`) con modal de creación (`fixed inset-0`), exclusiones manuales bidireccionales y de ronda previa direccional, revelación individual de resultado bajo demanda (`get_my_secret_santa_assignment`), pista propia editable y lista pública de pistas del grupo (marca `Actividades` como activa).
   - `/g/[id]/grupo`: integrantes, invitación, perfil propio, acciones de admin y Zona de peligro (`components/group/`).
 - Lógica pura separada en `lib/money.ts`, `lib/math-input.ts`, `lib/types.ts`, `lib/utils.ts`.
 
@@ -75,22 +76,27 @@ SUM es una app web mobile-first que funciona como asistente de actividades para 
 - `group_members`: id, group_id, user_id, display_name, payment_alias, role ('admin'|'member'), status ('active'|'archived'), claim_token (SELECT revocado), created_at. Índice único parcial `group_members_active_user_unique` en (group_id, user_id) donde user_id is not null y status = 'active'.
 - `profiles`: id, display_name, avatar_url, payment_alias, updated_at
 - `expenses`: id, group_id, event_id (uuid null -> `group_events.id` ON DELETE SET NULL), paid_by_member_id, created_by_user_id, updated_by_user_id, title, amount_cents (> 0), split_type ('equal'|'exact'), expense_date, created_at, updated_at
-- `group_events`: id, group_id, title (<= 80), event_date (date null), created_by_user_id, created_at
+- `group_events`: id, group_id, title (<= 80), event_date (date null), end_date (date null, >= event_date), created_by_user_id, created_at
 - `expense_splits`: expense_id, member_id, owed_cents (>= 0), expression (text <= 100, opcional)
 - `settlements`: id, group_id, from_member_id, to_member_id (distintos), amount_cents (> 0), settled_at, created_by_user_id, created_at
-- `draws`: id, group_id, draw_type ('members'), title (<= 100), participants (jsonb snapshot), winners (jsonb snapshot), winner_count (>= 1), excluded_previous_draw_id, created_by_user_id, created_by_name, created_at
+- `draws`: id, group_id, draw_type ('members'|'items'), title (<= 100), participants (jsonb snapshot con `member_id` nullable para invitados/opciones), winners (jsonb snapshot), winner_count (>= 1), excluded_previous_draw_id, created_by_user_id, created_by_name, created_at
+- `secret_santas`: id, group_id, event_id (uuid null -> `group_events.id` ON DELETE SET NULL), title (<= 100), budget_label (<= 60, null), participants (jsonb snapshot), exclusions (jsonb pares bidireccionales), excluded_previous_id, created_by_user_id, created_by_name, created_at
+- `secret_santa_assignments`: secret_santa_id, giver_member_id, receiver_member_id, receiver_name. **RLS activa SIN policies ni SELECT directo** — solo accesible vía RPC `security definer`.
+- `secret_santa_hints`: secret_santa_id, member_id, hint_text (<= 280), updated_at. Pistas públicas visibles (`SELECT`) para miembros del grupo; escritura solo vía RPC.
 
-## RPCs en Supabase (`supabase/001` a `005`)
+## RPCs en Supabase (`supabase/001` a `008`)
 - Base: `create_group`, `generate_invite_code`, `is_group_admin`, `is_group_member`, `get_group_preview_by_invite`, `claim_member_seat`, `join_group_as_new_member`, `add_group_member`, `update_my_member_profile`
-- Gastos, eventos (`group_events`) y liquidaciones (`001`, `002`, `005`): `create_expense_with_splits` (acepta `p_event_id` opcional), `update_expense_with_splits` (acepta `p_event_id` opcional), `delete_expense`, `create_group_event`, `update_group_event`, `delete_group_event`, `record_settlement`, `delete_settlement`
-- Administración (`003`, `004`, `005`): `release_member_seat`, `remove_group_member`, `delete_group`
-- Sorteos (`004`): `create_member_draw`, `delete_draw`
+- Gastos, eventos (`group_events`) y liquidaciones (`001`, `002`, `005`, `006`): `create_expense_with_splits` (acepta `p_event_id` opcional), `update_expense_with_splits` (acepta `p_event_id` opcional), `delete_expense`, `create_group_event(p_group_id, p_title, p_event_date, p_end_date)`, `update_group_event(p_event_id, p_title, p_event_date, p_end_date)`, `delete_group_event`, `record_settlement`, `delete_settlement`
+- Administración (`003`, `004`, `005`, `008`): `release_member_seat`, `remove_group_member`, `delete_group`
+- Sorteos (`004`, `007`): `create_member_draw(p_group_id, p_title, p_participant_ids, p_winner_count, p_excluded_previous_draw_id, p_guest_names)`, `create_items_draw(p_group_id, p_title, p_options, p_winner_count)`, `delete_draw`
+- Amigo Invisible (`008`): `create_secret_santa(p_group_id, p_title, p_participant_ids, p_excluded_pairs, p_exclude_previous_id, p_budget_label, p_event_id)`, `get_my_secret_santa_assignment(p_secret_santa_id)`, `upsert_secret_santa_hint(p_secret_santa_id, p_hint_text)`, `delete_secret_santa(p_secret_santa_id)`
 
 ## Reglas invariantes
 - NUNCA hacer `.select('*')` sobre `group_members` (para no exponer `claim_token`). Listar siempre columnas explícitas.
 - `MemberAvatar` (`components/ui/MemberAvatar.tsx`): acepta `claimed?: boolean` (default `true`). Cuando `claimed={false}` (`user_id === null`, integrante que todavía no entró) se renderiza con fondo oscuro neutro (`#0F0D0D`), borde punteado (`1.5px dashed`) e iniciales en `--text-muted`, sin usar la paleta de colores determinista.
 - Montos siempre en enteros (`bigint` centavos), nunca floats.
 - Escrituras multi-tabla o sensibles siempre vía RPC atómica `security definer` con `set search_path = public`.
+- **Amigo Invisible (privacidad vs. pistas):** `secret_santa_assignments` no tiene policies ni `SELECT` directo (cada usuario solo consulta su propia pareja vía `get_my_secret_santa_assignment`), mientras que `secret_santa_hints` es pública para todos los miembros del grupo (`SELECT` por membresía, escritura vía `upsert_secret_santa_hint`).
 - Todas las acciones destructivas deben pedir confirmación explícita mediante modal (`components/ui/ConfirmDialog.tsx`).
 - Verificar `npm run build` local antes de sugerir push/deploy.
 - Los `.sql` van en `supabase/` y los ejecuto yo manualmente en el SQL Editor de Supabase.

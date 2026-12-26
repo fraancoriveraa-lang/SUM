@@ -520,9 +520,6 @@ export default function HomePage() {
                           <p className="truncate font-display text-sm font-bold text-text">
                             {group.name}
                           </p>
-                          <p className="text-xs text-text-muted">
-                            {group.currency}
-                          </p>
                         </div>
                       </div>
 

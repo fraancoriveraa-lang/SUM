@@ -1,12 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from 'react';
 import { formatTimestampDateTime } from '../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
 import type { Draw } from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
 import { useGroupContext } from '../group/GroupContext';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { MemberAvatar } from '../ui/MemberAvatar';
 import { FastReveal } from './FastReveal';
 import { RouletteWheel } from './RouletteWheel';
 
@@ -15,6 +23,17 @@ type ActiveDrawStage = {
   mode: 'roulette' | 'fast';
   revealed: boolean;
 };
+
+const SPARKS = [
+  { dx: '-58px', dy: '-34px', delay: '0ms', colorClass: 'bg-accent-bright' },
+  { dx: '58px', dy: '-32px', delay: '30ms', colorClass: 'bg-positive' },
+  { dx: '-42px', dy: '26px', delay: '60ms', colorClass: 'bg-warning' },
+  { dx: '46px', dy: '24px', delay: '40ms', colorClass: 'bg-accent-bright' },
+  { dx: '0px', dy: '-44px', delay: '20ms', colorClass: 'bg-text' },
+  { dx: '-72px', dy: '-4px', delay: '70ms', colorClass: 'bg-positive' },
+  { dx: '72px', dy: '-6px', delay: '50ms', colorClass: 'bg-warning' },
+  { dx: '18px', dy: '-38px', delay: '80ms', colorClass: 'bg-accent-bright' },
+] as const;
 
 export function DrawsModule() {
   const {
@@ -28,7 +47,6 @@ export function DrawsModule() {
     setError,
   } = useGroupContext();
 
-  // Orden consistente con Postgres (display_name, id)
   const orderedActiveMembers = useMemo(
     () =>
       [...activeMembers].sort(
@@ -73,7 +91,6 @@ export function DrawsModule() {
   const canExcludePrevious =
     latestDraw !== null && activeExcludingLatest.length >= 2;
 
-  // Sincronizar selección si cambia la lista de integrantes activos
   useEffect(() => {
     const activeIdSet = new Set(orderedActiveMembers.map((m) => m.id));
     setSelectedIds((prev) => {
@@ -109,7 +126,6 @@ export function DrawsModule() {
       if (exists) {
         return prev.filter((id) => id !== memberId);
       }
-      // Si se vuelve a tildar un ganador del último sorteo, desactivar el switch de exclusión
       if (excludePrevious && latestWinnerIds.has(memberId)) {
         setExcludePrevious(false);
       }
@@ -135,7 +151,17 @@ export function DrawsModule() {
   }
 
   const handleStageReveal = useCallback(() => {
-    setActiveStage((prev) => (prev ? { ...prev, revealed: true } : prev));
+    setActiveStage((prev) => {
+      if (!prev || prev.revealed) return prev;
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(40);
+        } catch {
+          // Navegadores sin soporte de vibración
+        }
+      }
+      return { ...prev, revealed: true };
+    });
   }, []);
 
   async function handleRunDraw(e: FormEvent<HTMLFormElement>) {
@@ -144,17 +170,22 @@ export function DrawsModule() {
 
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setFormError('Escribí un título para el sorteo (ej. ¿Quién compra el hielo?).');
+      setFormError('Escribe un título para el sorteo.');
       return;
     }
 
     if (effectiveSelectedIds.length < 2) {
-      setFormError('Elegí al menos 2 participantes para sortear.');
+      setFormError('Selecciona al menos 2 participantes.');
       return;
     }
 
-    if (clampedWinnerCount < 1 || clampedWinnerCount >= effectiveSelectedIds.length) {
-      setFormError('La cantidad de ganadores tiene que ser menor a los participantes.');
+    if (
+      clampedWinnerCount < 1 ||
+      clampedWinnerCount >= effectiveSelectedIds.length
+    ) {
+      setFormError(
+        'La cantidad de ganadores debe ser menor a los participantes.'
+      );
       return;
     }
 
@@ -165,14 +196,17 @@ export function DrawsModule() {
 
       await ensureAnonymousSession();
 
-      const { data, error: rpcError } = await supabase.rpc('create_member_draw', {
-        p_group_id: group.id,
-        p_title: trimmedTitle,
-        p_participant_ids: effectiveSelectedIds,
-        p_winner_count: clampedWinnerCount,
-        p_excluded_previous_draw_id:
-          excludePrevious && latestDraw ? latestDraw.id : null,
-      });
+      const { data, error: rpcError } = await supabase.rpc(
+        'create_member_draw',
+        {
+          p_group_id: group.id,
+          p_title: trimmedTitle,
+          p_participant_ids: effectiveSelectedIds,
+          p_winner_count: clampedWinnerCount,
+          p_excluded_previous_draw_id:
+            excludePrevious && latestDraw ? latestDraw.id : null,
+        }
+      );
 
       if (rpcError) throw rpcError;
 
@@ -207,9 +241,9 @@ export function DrawsModule() {
       : `/g/${group.id}/sorteos`;
 
     const message = [
-      `🎲 Sorteo en ${group.name}: ${draw.title}`,
-      `${draw.winners.length === 1 ? '🏆 Ganador' : '🏆 Ganadores'}: ${winnersText}`,
-      `👥 Participaron (${draw.participants.length}): ${participantsText}`,
+      `Sorteo en ${group.name}: ${draw.title}`,
+      `${draw.winners.length === 1 ? 'Ganador' : 'Ganadores'}: ${winnersText}`,
+      `Participantes (${draw.participants.length}): ${participantsText}`,
       link,
     ].join('\n');
 
@@ -251,7 +285,6 @@ export function DrawsModule() {
     }
   }
 
-  // Ocultar el sorteo recién creado del historial mientras la ruleta/reveal sigue girando
   const visibleHistoryDraws = useMemo(() => {
     if (activeStage && !activeStage.revealed) {
       return draws.filter((d) => d.id !== activeStage.draw.id);
@@ -262,24 +295,23 @@ export function DrawsModule() {
   return (
     <div className="space-y-6">
       {drawsUnavailable && (
-        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-100">
-          Todavía falta correr la migración SQL{' '}
+        <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-xs text-text">
+          Falta ejecutar{' '}
           <span className="font-mono font-semibold">
             supabase/004_draws_module.sql
           </span>{' '}
-          en el SQL Editor de Supabase para habilitar los sorteos.
+          en Supabase.
         </div>
       )}
 
-      {/* Escenario activo de ruleta / reveal */}
       {activeStage && (
-        <section className="rounded-2xl border border-emerald-500/35 bg-zinc-900 p-4">
+        <section className="rounded-2xl border border-accent/40 bg-surface p-4">
           <div className="mb-3 flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[11px] font-medium tracking-wide text-emerald-400 uppercase">
-                {activeStage.revealed ? 'Resultado del sorteo' : 'Sorteando'}
+              <p className="text-[11px] font-semibold tracking-wide text-accent-bright uppercase">
+                {activeStage.revealed ? 'Resultado' : 'Sorteando'}
               </p>
-              <h2 className="truncate text-base font-semibold text-zinc-100">
+              <h2 className="truncate font-display text-base font-bold text-text">
                 {activeStage.draw.title}
               </h2>
             </div>
@@ -287,7 +319,7 @@ export function DrawsModule() {
               <button
                 type="button"
                 onClick={() => setActiveStage(null)}
-                className="text-xs text-zinc-400 hover:text-zinc-100"
+                className="text-xs text-text-muted hover:text-text"
               >
                 Cerrar
               </button>
@@ -315,18 +347,42 @@ export function DrawsModule() {
           )}
 
           {activeStage.revealed && (
-            <div className="mt-4 space-y-3 border-t border-zinc-800 pt-4 text-center">
-              <p className="text-xs text-zinc-400">
+            <div className="relative mt-4 space-y-3 overflow-hidden border-t border-border pt-4 text-center">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-10 left-1/2 -translate-x-1/2"
+              >
+                {SPARKS.map((spark, idx) => (
+                  <span
+                    key={idx}
+                    style={
+                      {
+                        '--dx': spark.dx,
+                        '--dy': spark.dy,
+                        animationDelay: spark.delay,
+                      } as CSSProperties
+                    }
+                    className={`animate-sum-spark absolute h-1.5 w-1.5 rounded-full ${spark.colorClass}`}
+                  />
+                ))}
+              </div>
+
+              <p className="text-xs text-text-muted">
                 {activeStage.draw.winners.length === 1
-                  ? 'Le tocó a'
+                  ? 'Ganador'
                   : 'Ganadores'}
               </p>
-              <div className="flex flex-wrap justify-center gap-2">
+              <div className="animate-sum-reveal flex flex-wrap justify-center gap-2">
                 {activeStage.draw.winners.map((winner) => (
                   <span
                     key={winner.member_id}
-                    className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-4 py-2 text-base font-bold text-emerald-200"
+                    className="inline-flex items-center gap-2 rounded-xl border border-accent/50 bg-accent/15 px-3.5 py-2 font-display text-base font-bold text-text"
                   >
+                    <MemberAvatar
+                      name={winner.display_name}
+                      seed={winner.member_id}
+                      size="xs"
+                    />
                     {winner.display_name}
                   </span>
                 ))}
@@ -334,10 +390,10 @@ export function DrawsModule() {
               <button
                 type="button"
                 onClick={() => handleCopyForWhatsApp(activeStage.draw)}
-                className="w-full rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700"
+                className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50"
               >
                 {copiedDrawId === activeStage.draw.id
-                  ? 'Copiado para WhatsApp ✓'
+                  ? 'Copiado'
                   : 'Copiar para WhatsApp'}
               </button>
             </div>
@@ -345,21 +401,19 @@ export function DrawsModule() {
         </section>
       )}
 
-      {/* Formulario de nuevo sorteo */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
-        <h2 className="mb-3 text-sm font-semibold text-zinc-100">
+      <section className="rounded-2xl border border-border bg-surface p-4">
+        <h2 className="mb-3 font-display text-sm font-bold text-text">
           Nuevo sorteo
         </h2>
 
         {orderedActiveMembers.length < 2 ? (
-          <p className="rounded-xl border border-dashed border-zinc-800 px-3 py-5 text-center text-xs text-zinc-400">
-            Necesitás al menos 2 integrantes activos en el grupo para armar un
-            sorteo.
+          <p className="rounded-xl border border-dashed border-border px-3 py-5 text-center text-xs text-text-muted">
+            Se necesitan al menos 2 integrantes activos.
           </p>
         ) : (
           <form onSubmit={handleRunDraw} className="space-y-4">
             {formError && (
-              <div className="rounded-xl border border-red-900/60 bg-red-950/50 px-3.5 py-2.5 text-xs text-red-200">
+              <div className="rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-accent-bright">
                 {formError}
               </div>
             )}
@@ -367,9 +421,9 @@ export function DrawsModule() {
             <div>
               <label
                 htmlFor="draw-title"
-                className="mb-1 block text-xs text-zinc-400"
+                className="mb-1 block text-xs text-text-muted"
               >
-                ¿Qué sortean?
+                Título
               </label>
               <input
                 id="draw-title"
@@ -378,22 +432,22 @@ export function DrawsModule() {
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={100}
                 placeholder="Ej. ¿Quién compra el hielo?"
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
               />
             </div>
 
             {latestDraw && (
-              <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-3">
+              <div className="rounded-xl border border-border bg-bg/70 p-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-zinc-200">
+                    <p className="text-xs font-medium text-text">
                       Excluir ganadores del último sorteo
                     </p>
-                    <p className="mt-0.5 truncate text-[11px] text-zinc-500">
-                      {canExcludePrevious
-                        ? `Quita a ${latestDraw.winners.map((w) => w.display_name).join(', ')}`
-                        : 'Quedarían menos de 2 participantes disponibles.'}
-                    </p>
+                    {!canExcludePrevious && (
+                      <p className="mt-0.5 text-[11px] text-text-muted">
+                        Quedarían menos de 2 participantes.
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -402,11 +456,11 @@ export function DrawsModule() {
                     disabled={!canExcludePrevious}
                     onClick={handleToggleExcludePrevious}
                     className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-40 ${
-                      excludePrevious ? 'bg-emerald-500' : 'bg-zinc-700'
+                      excludePrevious ? 'bg-accent' : 'bg-surface-elevated'
                     }`}
                   >
                     <span
-                      className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                      className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-text transition-transform ${
                         excludePrevious ? 'translate-x-5' : 'translate-x-0'
                       }`}
                     />
@@ -417,7 +471,7 @@ export function DrawsModule() {
 
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs text-zinc-400">
+                <span className="text-xs tabular-nums text-text-muted">
                   Participantes ({effectiveSelectedIds.length}/
                   {orderedActiveMembers.length})
                 </span>
@@ -425,7 +479,7 @@ export function DrawsModule() {
                   <button
                     type="button"
                     onClick={handleSelectAll}
-                    className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                    className="text-xs font-medium text-accent-bright hover:brightness-110"
                   >
                     Todos
                   </button>
@@ -442,15 +496,15 @@ export function DrawsModule() {
                       onClick={() => toggleParticipant(member.id)}
                       className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
                         checked
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-700'
+                          ? 'border-border bg-surface-elevated text-text'
+                          : 'border-border/50 bg-bg/40 text-text-muted opacity-60'
                       }`}
                     >
                       <span
                         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${
                           checked
-                            ? 'border-emerald-400 bg-emerald-500 text-zinc-950'
-                            : 'border-zinc-700 bg-zinc-900'
+                            ? 'border-accent-bright bg-accent/15 text-accent-bright'
+                            : 'border-border bg-bg'
                         }`}
                       >
                         {checked ? '✓' : ''}
@@ -462,13 +516,11 @@ export function DrawsModule() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg/70 px-3 py-2.5">
               <div>
-                <p className="text-xs font-medium text-zinc-200">
-                  Cantidad de ganadores
-                </p>
-                <p className="text-[11px] text-zinc-500">
-                  Entre 1 y {maxWinners}
+                <p className="text-xs font-medium text-text">Ganadores</p>
+                <p className="text-[11px] tabular-nums text-text-muted">
+                  1 a {maxWinners}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -478,11 +530,11 @@ export function DrawsModule() {
                   onClick={() =>
                     setWinnerCount(Math.max(1, clampedWinnerCount - 1))
                   }
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 text-sm font-semibold text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-40"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-elevated text-sm font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-40"
                 >
                   −
                 </button>
-                <span className="w-6 text-center text-sm font-bold tabular-nums text-zinc-100">
+                <span className="w-6 text-center font-display text-sm font-bold tabular-nums text-text">
                   {clampedWinnerCount}
                 </span>
                 <button
@@ -491,24 +543,22 @@ export function DrawsModule() {
                   onClick={() =>
                     setWinnerCount(Math.min(maxWinners, clampedWinnerCount + 1))
                   }
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 text-sm font-semibold text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-40"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-elevated text-sm font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-40"
                 >
                   +
                 </button>
               </div>
             </div>
 
-            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-3">
+            <div className="rounded-xl border border-border bg-bg/70 p-3">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-medium text-zinc-200">
-                    Modo ruleta
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-zinc-500">
-                    {canUseRoulette
-                      ? 'Gira la ruleta y frena sobre el ganador real.'
-                      : 'La ruleta se usa con 1 ganador y hasta 14 personas. Se va a mostrar revelación rápida.'}
-                  </p>
+                  <p className="text-xs font-medium text-text">Modo ruleta</p>
+                  {!canUseRoulette && (
+                    <p className="mt-0.5 text-[11px] text-text-muted">
+                      Disponible con 1 ganador y hasta 14 participantes.
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -517,11 +567,11 @@ export function DrawsModule() {
                   disabled={!canUseRoulette}
                   onClick={() => setRoulettePreferred((prev) => !prev)}
                   className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-40 ${
-                    useRoulette ? 'bg-emerald-500' : 'bg-zinc-700'
+                    useRoulette ? 'bg-accent' : 'bg-surface-elevated'
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                    className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-text transition-transform ${
                       useRoulette ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
@@ -536,41 +586,42 @@ export function DrawsModule() {
                 drawsUnavailable ||
                 effectiveSelectedIds.length < 2
               }
-              className="w-full rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? 'Sorteando...' : 'Sortear ahora'}
+              {submitting ? 'Sorteando...' : 'Sortear'}
             </button>
           </form>
         )}
       </section>
 
-      {/* Historial de sorteos */}
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-200">Historial</h2>
-          <span className="text-xs text-zinc-500">
+          <h2 className="font-display text-sm font-bold text-text-muted">
+            Historial
+          </h2>
+          <span className="text-xs tabular-nums text-text-muted">
             {visibleHistoryDraws.length}
           </span>
         </div>
 
         {visibleHistoryDraws.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-zinc-800 px-4 py-8 text-center text-xs text-zinc-500">
-            Todavía no hicieron sorteos en este grupo.
+          <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-text-muted">
+            Sin sorteos todavía.
           </p>
         ) : (
           <ul className="space-y-3">
             {visibleHistoryDraws.map((draw) => (
               <li
                 key={draw.id}
-                className="rounded-2xl border border-zinc-800 bg-zinc-900 p-4"
+                className="rounded-2xl border border-border bg-surface p-4"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-zinc-100">
+                    <p className="font-display text-sm font-bold text-text">
                       {draw.title}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-zinc-500">
-                      {formatTimestampDateTime(draw.created_at)} · Sorteó{' '}
+                    <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">
+                      {formatTimestampDateTime(draw.created_at)} ·{' '}
                       {draw.created_by_name}
                     </p>
                   </div>
@@ -579,7 +630,7 @@ export function DrawsModule() {
                     <button
                       type="button"
                       onClick={() => setDrawToDelete(draw)}
-                      className="shrink-0 text-[11px] font-medium text-zinc-500 transition hover:text-red-300"
+                      className="shrink-0 text-[11px] font-medium text-text-muted transition hover:text-text"
                     >
                       Eliminar
                     </button>
@@ -590,25 +641,30 @@ export function DrawsModule() {
                   {draw.winners.map((winner) => (
                     <span
                       key={winner.member_id}
-                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1 text-xs font-semibold text-text"
                     >
-                      🏆 {winner.display_name}
+                      <MemberAvatar
+                        name={winner.display_name}
+                        seed={winner.member_id}
+                        size="xs"
+                      />
+                      {winner.display_name}
                     </span>
                   ))}
                 </div>
 
-                <p className="mt-2.5 text-[11px] text-zinc-500">
-                  Participaron ({draw.participants.length}):{' '}
+                <p className="mt-2.5 text-[11px] text-text-muted">
+                  Participantes ({draw.participants.length}):{' '}
                   {draw.participants.map((p) => p.display_name).join(', ')}
                 </p>
 
                 <button
                   type="button"
                   onClick={() => handleCopyForWhatsApp(draw)}
-                  className="mt-3 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+                  className="mt-3 w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text transition hover:border-text-muted/50"
                 >
                   {copiedDrawId === draw.id
-                    ? 'Copiado para WhatsApp ✓'
+                    ? 'Copiado'
                     : 'Copiar para WhatsApp'}
                 </button>
               </li>
@@ -622,8 +678,8 @@ export function DrawsModule() {
         title="Eliminar sorteo"
         description={
           drawToDelete
-            ? `¿Seguro que querés eliminar el sorteo "${drawToDelete.title}" (${
-                drawToDelete.winners.length === 1 ? 'ganó ' : 'ganaron '
+            ? `¿Seguro que quieres eliminar el sorteo "${drawToDelete.title}" (${
+                drawToDelete.winners.length === 1 ? 'ganador: ' : 'ganadores: '
               }${drawToDelete.winners.map((w) => w.display_name).join(', ')}, ${formatTimestampDateTime(drawToDelete.created_at)})?`
             : ''
         }

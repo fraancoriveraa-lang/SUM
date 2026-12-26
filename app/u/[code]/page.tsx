@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { MemberAvatar } from '../../../components/ui/MemberAvatar';
 import { formatMoney, formatShortDate } from '../../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../../lib/supabase';
 import { getErrorMessage } from '../../../lib/utils';
@@ -139,7 +140,6 @@ function InviteContent() {
   const selectedSeat =
     unclaimedSeats.find((m) => m.id === selectedSeatId) ?? null;
 
-  // Freno anti-duplicados: busca coincidencias normalizadas (exacta o prefijo >= 3 letras)
   const matchingUnclaimedSeats = useMemo(() => {
     const typed = normalizeName(newName);
     if (!typed) return [];
@@ -189,7 +189,7 @@ function InviteContent() {
     const trimmedAlias = newAlias.trim();
 
     if (!trimmedName) {
-      setError('Escribí tu nombre para sumarte al grupo.');
+      setError('Escribe tu nombre para unirte.');
       return;
     }
 
@@ -223,33 +223,39 @@ function InviteContent() {
   const shouldShowNewForm = unclaimedSeats.length === 0 || showNewMemberForm;
 
   return (
-    <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+    <div className="min-h-dvh text-text">
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 py-8">
         <header className="mb-6 flex items-center justify-between">
-          <Link href="/" className="text-lg font-bold tracking-tight">
-            SUM
+          <Link href="/" className="flex items-baseline gap-1">
+            <span className="font-display text-lg font-extrabold tracking-tight text-text">
+              SUM
+            </span>
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-accent"
+            />
           </Link>
-          <span className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-400">
+          <span className="rounded-lg border border-border bg-surface px-2.5 py-1 font-mono text-xs text-text-muted">
             {normalizedCode || '---'}
           </span>
         </header>
 
         {loading || redirecting ? (
-          <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
-            {redirecting ? 'Entrando al grupo...' : 'Abriendo invitación...'}
+          <p className="rounded-2xl border border-border bg-surface/60 px-4 py-8 text-center text-sm text-text-muted">
+            {redirecting ? 'Entrando al grupo...' : 'Cargando invitación...'}
           </p>
         ) : invalidCode || !preview ? (
-          <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 text-center">
-            <h1 className="mb-2 text-lg font-semibold">
-              Link inválido o vencido
+          <section className="rounded-2xl border border-border bg-surface p-6 text-center">
+            <h1 className="mb-2 font-display text-lg font-bold text-text">
+              Link inválido
             </h1>
-            <p className="mb-5 text-sm text-zinc-400">
-              No encontramos ningún grupo con el código{' '}
-              <span className="font-mono text-zinc-200">{normalizedCode}</span>.
+            <p className="mb-5 text-sm text-text-muted">
+              No existe un grupo con el código{' '}
+              <span className="font-mono text-text">{normalizedCode}</span>.
             </p>
             <Link
               href="/"
-              className="inline-flex rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white"
+              className="inline-flex rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105"
             >
               Ir a SUM
             </Link>
@@ -257,34 +263,29 @@ function InviteContent() {
         ) : (
           <>
             <section className="mb-6">
-              <p className="mb-1 text-xs font-medium tracking-wide text-emerald-400 uppercase">
-                Te invitaron a
+              <p className="mb-1 text-xs font-semibold tracking-wide text-accent-bright uppercase">
+                Invitación
               </p>
-              <h1 className="text-2xl font-bold tracking-tight">
+              <h1 className="font-display text-2xl font-extrabold tracking-[-0.01em] text-text">
                 {preview.group.name}
               </h1>
-              <p className="mt-1 text-sm text-zinc-400">
+              <p className="mt-1 text-sm tabular-nums text-text-muted">
                 {preview.group.currency} · {preview.members.length}{' '}
                 {preview.members.length === 1 ? 'integrante' : 'integrantes'}
               </p>
             </section>
 
             {error && (
-              <div className="mb-5 rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-3 text-sm text-red-200">
+              <div className="mb-5 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-accent-bright">
                 {error}
               </div>
             )}
 
-            {/* Prioridad visual arriba: asientos libres listos para reclamar */}
             {unclaimedSeats.length > 0 && (
-              <section className="mb-6 rounded-2xl border border-emerald-500/35 bg-zinc-900/90 p-4">
-                <h2 className="mb-1 text-base font-semibold text-zinc-100">
-                  ¿Ya estás en la lista? Tocá tu nombre
+              <section className="mb-5 rounded-2xl border border-accent/40 bg-surface p-4">
+                <h2 className="mb-3 font-display text-sm font-bold text-text">
+                  ¿Ya estás en la lista? Toca tu nombre
                 </h2>
-                <p className="mb-3.5 text-xs text-zinc-400">
-                  Si ya te cargaron en el grupo, elegí tu nombre para entrar con
-                  tus gastos y no duplicarte.
-                </p>
 
                 <div className="grid grid-cols-2 gap-2">
                   {unclaimedSeats.map((seat) => {
@@ -297,13 +298,19 @@ function InviteContent() {
                         onClick={() =>
                           setSelectedSeatId(selected ? null : seat.id)
                         }
-                        className={`truncate rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition disabled:opacity-50 ${
+                        className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-medium transition disabled:opacity-50 ${
                           selected
-                            ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
-                            : 'border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-600'
+                            ? 'border-accent bg-accent/15 text-text'
+                            : 'border-border bg-surface-elevated text-text hover:border-text-muted/50'
                         }`}
                       >
-                        {seat.display_name}
+                        <MemberAvatar
+                          name={seat.display_name}
+                          seed={seat.id}
+                          size="xs"
+                          dashed
+                        />
+                        <span className="truncate">{seat.display_name}</span>
                       </button>
                     );
                   })}
@@ -314,7 +321,7 @@ function InviteContent() {
                     type="button"
                     disabled={isBusy}
                     onClick={() => claimSeatById(selectedSeat.id)}
-                    className="mt-3 w-full rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                    className="mt-3 w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
                   >
                     {claimingSeatId === selectedSeat.id
                       ? 'Entrando...'
@@ -325,73 +332,72 @@ function InviteContent() {
             )}
 
             {preview.group.is_public_view && (
-              <section className="mb-6 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
-                <div className="mb-2 flex items-center justify-between">
-                  <h2 className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-                    Vista rápida (solo lectura)
+              <section className="mb-5 rounded-2xl border border-border bg-surface p-4">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <h2 className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+                    Resumen
                   </h2>
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs tabular-nums text-text-muted">
                     {preview.expenses_count}{' '}
                     {preview.expenses_count === 1 ? 'gasto' : 'gastos'}
                   </span>
                 </div>
 
-                <p className="text-xl font-bold tabular-nums text-zinc-100">
+                <p className="font-display text-xl font-bold tabular-nums text-text">
                   {formatMoney(preview.total_spent_cents, preview.group.currency)}
                 </p>
 
                 {preview.recent_expenses.length > 0 ? (
-                  <ul className="mt-3 space-y-2 border-t border-zinc-800 pt-3">
+                  <ul className="mt-3 space-y-2 border-t border-border pt-3">
                     {preview.recent_expenses.map((exp) => (
                       <li
                         key={exp.id}
                         className="flex items-center justify-between gap-2 text-sm"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-zinc-200">{exp.title}</p>
-                          <p className="text-xs text-zinc-500">
+                          <p className="truncate text-text">{exp.title}</p>
+                          <p className="text-xs text-text-muted">
                             Pagó {exp.paid_by_name} ·{' '}
                             {formatShortDate(exp.expense_date)}
                           </p>
                         </div>
-                        <span className="shrink-0 font-medium tabular-nums text-zinc-200">
+                        <span className="shrink-0 font-medium tabular-nums text-text">
                           {formatMoney(exp.amount_cents, preview.group.currency)}
                         </span>
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="mt-2 text-xs text-zinc-500">
-                    Todavía no cargaron gastos en este grupo.
+                  <p className="mt-2 text-xs text-text-muted">
+                    Sin gastos todavía.
                   </p>
                 )}
               </section>
             )}
 
-            {/* Opción secundaria: colapsada si hay asientos libres para frenar duplicados */}
             {!shouldShowNewForm ? (
-              <section className="mb-6">
+              <section className="mb-5">
                 <button
                   type="button"
                   onClick={() => setShowNewMemberForm(true)}
-                  className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-3 text-center text-xs font-medium text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200"
+                  className="w-full rounded-2xl border border-border bg-surface/60 px-4 py-3 text-center text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
                 >
                   No estoy en la lista / Entrar como nuevo
                 </button>
               </section>
             ) : (
-              <section className="mb-6 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+              <section className="mb-5 rounded-2xl border border-border bg-surface p-4">
                 <div className="mb-3 flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-zinc-200">
+                  <h2 className="font-display text-sm font-bold text-text">
                     {unclaimedSeats.length > 0
-                      ? 'Entrar como integrante nuevo'
-                      : 'Sumarme al grupo'}
+                      ? 'Entrar como nuevo'
+                      : 'Unirme al grupo'}
                   </h2>
                   {unclaimedSeats.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setShowNewMemberForm(false)}
-                      className="text-xs text-zinc-400 hover:text-zinc-200"
+                      className="text-xs text-text-muted hover:text-text"
                     >
                       Ocultar
                     </button>
@@ -404,33 +410,33 @@ function InviteContent() {
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     maxLength={60}
-                    placeholder="Tu nombre o apodo"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                    placeholder="Tu nombre"
+                    className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                   />
 
                   {matchingUnclaimedSeats.length > 0 && (
-                    <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+                    <div className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3">
                       {matchingUnclaimedSeats.map((seat) => (
                         <div
                           key={seat.id}
                           className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
                         >
-                          <p className="text-xs text-amber-100">
+                          <p className="text-xs text-text">
                             Ya está{' '}
-                            <strong className="font-semibold text-white">
+                            <strong className="font-semibold">
                               &ldquo;{seat.display_name}&rdquo;
                             </strong>{' '}
-                            sin entrar — ¿sos vos?
+                            sin entrar — ¿eres tú?
                           </p>
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => claimSeatById(seat.id)}
-                            className="shrink-0 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                            className="shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
                           >
                             {claimingSeatId === seat.id
                               ? 'Entrando...'
-                              : `Sí, soy ${seat.display_name}`}
+                              : `Entrar como ${seat.display_name}`}
                           </button>
                         </div>
                       ))}
@@ -442,8 +448,8 @@ function InviteContent() {
                     value={newAlias}
                     onChange={(e) => setNewAlias(e.target.value)}
                     maxLength={100}
-                    placeholder="Tu alias o CVU (opcional)"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                    placeholder="Alias o CVU (opcional)"
+                    className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                   />
 
                   <button
@@ -451,27 +457,22 @@ function InviteContent() {
                     disabled={isBusy}
                     className={`w-full rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 ${
                       unclaimedSeats.length > 0
-                        ? 'border border-zinc-700 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
-                        : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                        ? 'border border-border bg-surface-elevated text-text hover:border-text-muted/50'
+                        : 'bg-accent text-accent-text hover:brightness-105'
                     }`}
                   >
-                    {joiningNew ? 'Sumando...' : 'Entrar al grupo'}
+                    {joiningNew ? 'Entrando...' : 'Entrar al grupo'}
                   </button>
                 </form>
               </section>
             )}
 
             {claimedMembers.length > 0 && (
-              <p className="mb-4 text-center text-xs text-zinc-500">
-                Ya adentro:{' '}
+              <p className="text-center text-xs text-text-muted">
+                En el grupo:{' '}
                 {claimedMembers.map((m) => m.display_name).join(', ')}
               </p>
             )}
-
-            <p className="mt-auto text-center text-xs text-zinc-500">
-              Entrás sin crear cuenta. Después vas a poder vincular Google para
-              no perder tus grupos.
-            </p>
           </>
         )}
       </main>
@@ -483,10 +484,10 @@ export default function InvitePage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+        <div className="min-h-dvh text-text">
           <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 py-8">
-            <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
-              Abriendo invitación...
+            <p className="rounded-2xl border border-border bg-surface/60 px-4 py-8 text-center text-sm text-text-muted">
+              Cargando invitación...
             </p>
           </main>
         </div>
@@ -496,4 +497,3 @@ export default function InvitePage() {
     </Suspense>
   );
 }
-

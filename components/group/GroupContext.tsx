@@ -74,7 +74,7 @@ function HomeNavIcon({ active }: { active: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={active ? 2.2 : 1.8}
+      strokeWidth={active ? 2.2 : 1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="h-5 w-5"
@@ -92,7 +92,7 @@ function ActivitiesNavIcon({ active }: { active: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={active ? 2.2 : 1.8}
+      strokeWidth={active ? 2.2 : 1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="h-5 w-5"
@@ -112,7 +112,7 @@ function GroupNavIcon({ active }: { active: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={active ? 2.2 : 1.8}
+      strokeWidth={active ? 2.2 : 1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="h-5 w-5"
@@ -284,7 +284,6 @@ export function GroupShell({ children }: { children: ReactNode }) {
     };
   }, [groupId, loadGroupData]);
 
-  // Limpiar errores transitorios al navegar entre pestañas
   useEffect(() => {
     setError(null);
   }, [pathname]);
@@ -395,7 +394,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
   ]);
 
   return (
-    <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+    <div className="min-h-dvh text-text">
       <main
         className={`mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pt-6 ${
           group && !loading && !notFoundError ? 'pb-28' : 'pb-8'
@@ -404,7 +403,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
         <div className="mb-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm text-zinc-400 transition hover:text-zinc-100"
+            className="inline-flex items-center gap-1.5 text-sm text-text-muted transition hover:text-text"
           >
             <span aria-hidden="true">←</span>
             Mis grupos
@@ -412,21 +411,20 @@ export function GroupShell({ children }: { children: ReactNode }) {
         </div>
 
         {loading ? (
-          <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
+          <p className="rounded-2xl border border-border bg-surface/60 px-4 py-8 text-center text-sm text-text-muted">
             Cargando grupo...
           </p>
         ) : notFoundError || !group || !contextValue ? (
-          <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 text-center">
-            <h1 className="mb-2 text-lg font-semibold">
-              No podés entrar a este grupo
+          <section className="rounded-2xl border border-border bg-surface p-6 text-center">
+            <h1 className="mb-2 font-display text-lg font-bold text-text">
+              Grupo no disponible
             </h1>
-            <p className="mb-5 text-sm text-zinc-400">
-              Puede que no exista o que todavía no te hayas sumado con su link
-              de invitación.
+            <p className="mb-5 text-sm text-text-muted">
+              No existe o necesitas un link de invitación para entrar.
             </p>
             <Link
               href="/"
-              className="inline-flex rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white"
+              className="inline-flex rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105"
             >
               Volver a mis grupos
             </Link>
@@ -435,21 +433,21 @@ export function GroupShell({ children }: { children: ReactNode }) {
           <GroupContext.Provider value={contextValue}>
             <header className="mb-5 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h1 className="truncate text-2xl font-bold tracking-tight">
+                <h1 className="truncate font-display text-2xl font-extrabold tracking-[-0.01em] text-text">
                   {group.name}
                 </h1>
-                <p className="mt-0.5 text-sm text-zinc-400">
+                <p className="mt-0.5 text-xs tabular-nums text-text-muted">
                   {group.currency} · {activeMembers.length}{' '}
                   {activeMembers.length === 1 ? 'integrante' : 'integrantes'}
                 </p>
               </div>
-              <span className="shrink-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-300">
+              <span className="shrink-0 rounded-lg border border-border bg-surface px-2.5 py-1 font-mono text-xs text-text-muted">
                 {group.invite_code}
               </span>
             </header>
 
             {error && (
-              <div className="mb-5 rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-3 text-sm text-red-200">
+              <div className="mb-5 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-accent-bright">
                 {error}
               </div>
             )}
@@ -465,41 +463,59 @@ export function GroupShell({ children }: { children: ReactNode }) {
           style={{
             paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
           }}
-          className="fixed right-0 bottom-0 left-0 z-40 border-t border-zinc-800 bg-zinc-950/95 px-4 pt-2 backdrop-blur"
+          className="fixed right-0 bottom-0 left-0 z-40 border-t border-border bg-bg/95 px-4 pt-2 backdrop-blur"
         >
           <div className="mx-auto grid w-full max-w-md grid-cols-3 gap-1">
             <Link
               href={basePath}
-              className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
+              className={`relative flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
                 isHomeActive
-                  ? 'text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-300'
+                  ? 'text-accent-bright'
+                  : 'text-text-muted hover:text-text'
               }`}
             >
+              {isHomeActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-2 h-0.5 w-6 rounded-full bg-accent-bright shadow-[0_0_8px_var(--accent-bright)]"
+                />
+              )}
               <HomeNavIcon active={isHomeActive} />
               <span>Inicio</span>
             </Link>
 
             <Link
               href={`${basePath}/actividades`}
-              className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
+              className={`relative flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
                 isActivitiesActive
-                  ? 'text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-300'
+                  ? 'text-accent-bright'
+                  : 'text-text-muted hover:text-text'
               }`}
             >
+              {isActivitiesActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-2 h-0.5 w-6 rounded-full bg-accent-bright shadow-[0_0_8px_var(--accent-bright)]"
+                />
+              )}
               <ActivitiesNavIcon active={isActivitiesActive} />
               <span>Actividades</span>
             </Link>
 
             <Link
               href={`${basePath}/grupo`}
-              className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
+              className={`relative flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition ${
                 isGroupActive
-                  ? 'text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-300'
+                  ? 'text-accent-bright'
+                  : 'text-text-muted hover:text-text'
               }`}
             >
+              {isGroupActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-2 h-0.5 w-6 rounded-full bg-accent-bright shadow-[0_0_8px_var(--accent-bright)]"
+                />
+              )}
               <GroupNavIcon active={isGroupActive} />
               <span>Grupo</span>
             </Link>

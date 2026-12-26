@@ -27,6 +27,7 @@ import type {
   SplitType,
 } from '../../lib/types';
 import { getErrorMessage } from '../../lib/utils';
+import { MemberAvatar } from '../ui/MemberAvatar';
 import { MathOperatorBar } from './MathOperatorBar';
 
 type ExpenseFormProps = {
@@ -64,8 +65,6 @@ export function ExpenseForm({
 }: ExpenseFormProps) {
   const isEditing = Boolean(initialExpense);
 
-  // Al crear: solo integrantes activos.
-  // Al editar: activos + archivados que ya participaban en el gasto.
   const selectableMembers = useMemo(() => {
     if (!initialExpense) {
       return members.filter((m) => m.status === 'active');
@@ -98,7 +97,6 @@ export function ExpenseForm({
     initialExpense?.split_type ?? 'equal'
   );
 
-  // Estado de "Partes iguales" (+ Fijar y repartir resto)
   const [equalSelectedIds, setEqualSelectedIds] = useState<string[]>(() => {
     if (initialExpense) {
       return initialExpense.splits.map((s) => s.member_id);
@@ -108,7 +106,6 @@ export function ExpenseForm({
   const [lockedMemberIds, setLockedMemberIds] = useState<string[]>([]);
   const [lockedDrafts, setLockedDrafts] = useState<Record<string, string>>({});
 
-  // Estado de "Montos exactos"
   const [exactSelectedIds, setExactSelectedIds] = useState<string[]>(() => {
     if (initialExpense && initialExpense.split_type === 'exact') {
       return initialExpense.splits.map((s) => s.member_id);
@@ -128,7 +125,6 @@ export function ExpenseForm({
     return initial;
   });
 
-  // Ajustes invisibles de redondeo (±1c o redondeo de propina) sin ensuciar expression
   const [roundingAdjustments, setRoundingAdjustments] = useState<
     Record<string, number>
   >(() => {
@@ -158,7 +154,6 @@ export function ExpenseForm({
   );
   const parsedTotalCents = totalEval.status === 'ok' ? totalEval.cents : null;
 
-  // --- Cálculos de Partes iguales + Fijar resto ---
   const equalSummary = useMemo(() => {
     const selectedSet = new Set(equalSelectedIds);
     const lockedSet = new Set(lockedMemberIds);
@@ -234,7 +229,6 @@ export function ExpenseForm({
     parsedTotalCents,
   ]);
 
-  // --- Cálculos de Montos exactos ---
   const exactSummary = useMemo(() => {
     const selectedSet = new Set(exactSelectedIds);
     const evalById = new Map<string, MathEvalResult>();
@@ -305,7 +299,6 @@ export function ExpenseForm({
     parsedTotalCents,
   ]);
 
-  // --- Barra de operadores: foco, scroll visible e inserción en cursor ---
   function handleMathFocus(
     field: NonNullable<FocusedField>,
     e: FocusEvent<HTMLInputElement>
@@ -314,7 +307,6 @@ export function ExpenseForm({
     activeInputRef.current = target;
     setFocusedField(field);
 
-    // Esperar un instante a que abra el teclado virtual para centrar el campo activo
     setTimeout(() => {
       if (document.activeElement === target) {
         target.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -373,12 +365,11 @@ export function ExpenseForm({
       try {
         input.setSelectionRange(nextCaret, nextCaret);
       } catch {
-        // Algunos navegadores ignoran setSelectionRange en ciertos inputs
+        // Ignorado en navegadores sin soporte
       }
     });
   }
 
-  // --- Acciones de Partes iguales + Fijar ---
   function toggleEqualMember(memberId: string) {
     setEqualSelectedIds((prev) => {
       const removing = prev.includes(memberId);
@@ -407,7 +398,6 @@ export function ExpenseForm({
     setEqualSelectedIds(selectableMembers.map((m) => m.id));
   }
 
-  // --- Cambio de modo ---
   function handleSwitchSplitType(nextType: SplitType) {
     setFormError(null);
     setAssignPickerOpen(false);
@@ -418,7 +408,6 @@ export function ExpenseForm({
       );
       if (!hasAnyExactDraft) {
         if (equalSummary.lockedIds.length > 0) {
-          // Trasladar fijados (con su fórmula) + reparto actual del resto
           const prefilled: Record<string, string> = {};
           for (const id of equalSummary.orderedSelectedIds) {
             if (equalSummary.lockedIds.includes(id)) {
@@ -453,7 +442,6 @@ export function ExpenseForm({
     setSplitType(nextType);
   }
 
-  // --- Acción rápida: +10% propina ---
   function handleApplyTip10() {
     setFormError(null);
     if (parsedTotalCents === null || parsedTotalCents <= 0) return;
@@ -465,7 +453,6 @@ export function ExpenseForm({
     if (splitType === 'equal') {
       setAmountRaw(nextTotalRaw);
 
-      // Si hay integrantes fijados, también aplicarles *1,1 para mantener proporción
       if (equalSummary.lockedIds.length > 0) {
         const nextLocked: Record<string, string> = { ...lockedDrafts };
         for (const id of equalSummary.lockedIds) {
@@ -484,11 +471,8 @@ export function ExpenseForm({
       return;
     }
 
-    // Montos exactos: aplicar *1,1 al Total y a cada persona con monto cargado
     if (exactSummary.hasInvalid || exactSummary.hasPending) {
-      setFormError(
-        'Terminá o corregí las cuentas antes de aplicar +10% propina.'
-      );
+      setFormError('Completa o corrige las cuentas antes de sumar propina.');
       return;
     }
 
@@ -523,7 +507,6 @@ export function ExpenseForm({
       const sumMembers = evaluatedMembers.reduce((acc, m) => acc + m.cents, 0);
       const roundingDelta = nextTotalEval.cents - sumMembers;
       if (roundingDelta !== 0) {
-        // Absorber cualquier centavo de redondeo en la cuota más grande sin tocar su expression
         let largest = evaluatedMembers[0];
         for (const item of evaluatedMembers) {
           if (item.cents > largest.cents) {
@@ -541,7 +524,6 @@ export function ExpenseForm({
     setRoundingAdjustments(nextAdjustments);
   }
 
-  // --- Acciones sobre el cartel de diferencia en Montos exactos ---
   function handleUseSumAsTotal() {
     if (exactSummary.sumCents <= 0) return;
     setFormError(null);
@@ -579,7 +561,9 @@ export function ExpenseForm({
     const currentAdj = roundingAdjustments[targetMemberId] ?? 0;
     const currentEval = evaluateMathExpression(currentDraft);
     const currentEffective =
-      currentEval.status === 'ok' ? Math.max(0, currentEval.cents + currentAdj) : 0;
+      currentEval.status === 'ok'
+        ? Math.max(0, currentEval.cents + currentAdj)
+        : 0;
 
     if (currentEffective + diff < 0) return;
 
@@ -588,7 +572,6 @@ export function ExpenseForm({
       prev.includes(targetMemberId) ? prev : [...prev, targetMemberId]
     );
 
-    // Regla 1: |X| <= 1 centavo -> ajustar owed_cents sin tocar ni ensuciar expression
     if (Math.abs(diff) <= 1 && currentDraft !== '') {
       setRoundingAdjustments((prev) => ({
         ...prev,
@@ -598,7 +581,6 @@ export function ExpenseForm({
       return;
     }
 
-    // Regla 2: |X| > 1 centavo (o input vacío) -> actualizar texto con la plata real
     const totalDelta = diff + currentAdj;
     const targetNewCents = Math.max(0, currentEffective + diff);
     let nextDraft: string;
@@ -634,31 +616,28 @@ export function ExpenseForm({
     setAssignPickerOpen(false);
   }
 
-  // --- Submit ---
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!supabase) return;
 
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setFormError('Escribí un título para el gasto.');
+      setFormError('Escribe una descripción.');
       return;
     }
 
     if (totalEval.status === 'pending') {
-      setFormError('Terminá de escribir la cuenta del monto total.');
+      setFormError('Termina la cuenta del total.');
       return;
     }
 
     if (parsedTotalCents === null || parsedTotalCents <= 0) {
-      setFormError(
-        'Ingresá un monto válido mayor a cero (ej. 15000 o 15000:2).'
-      );
+      setFormError('Ingresa un monto mayor a cero (ej. 15000 o 15000:2).');
       return;
     }
 
     if (!paidByMemberId) {
-      setFormError('Elegí quién pagó el gasto.');
+      setFormError('Selecciona quién pagó.');
       return;
     }
 
@@ -667,7 +646,7 @@ export function ExpenseForm({
 
     if (splitType === 'equal') {
       if (equalSummary.orderedSelectedIds.length === 0) {
-        setFormError('Elegí al menos un integrante para dividir el gasto.');
+        setFormError('Selecciona al menos un participante.');
         return;
       }
 
@@ -681,15 +660,12 @@ export function ExpenseForm({
           expression: null,
         }));
       } else {
-        // Fijar + resto: se guarda como split_type = 'exact' sin tocar el CHECK de DB
         if (equalSummary.hasInvalidLocked) {
-          setFormError('Revisá los montos fijados: hay una cuenta inválida.');
+          setFormError('Hay un monto fijado inválido.');
           return;
         }
         if (equalSummary.hasPendingLocked || equalSummary.hasEmptyLocked) {
-          setFormError(
-            'Completá el monto de todos los integrantes fijados (o destrabá el candado).'
-          );
+          setFormError('Completa los montos fijados o destraba el candado.');
           return;
         }
 
@@ -703,7 +679,7 @@ export function ExpenseForm({
 
         if (equalSummary.unlockedIds.length === 0 && remaining !== 0) {
           setFormError(
-            `Todos los participantes están fijados y faltan ${formatMoney(remaining, currency)} para llegar al total.`
+            `Faltan ${formatMoney(remaining, currency)} para completar el total.`
           );
           return;
         }
@@ -738,20 +714,20 @@ export function ExpenseForm({
       }
     } else {
       if (exactSummary.hasInvalid) {
-        setFormError('Revisá los montos exactos: hay una cuenta inválida.');
+        setFormError('Hay una cuenta inválida en la división.');
         return;
       }
       if (exactSummary.hasPending) {
-        setFormError('Terminá de escribir las cuentas pendientes antes de guardar.');
+        setFormError('Termina las cuentas pendientes.');
         return;
       }
       if (exactSummary.splits.length === 0) {
-        setFormError('Cargá al menos un monto mayor a cero en la división.');
+        setFormError('Ingresa al menos un monto mayor a cero.');
         return;
       }
       if (exactSummary.sumCents !== parsedTotalCents) {
         setFormError(
-          `La suma de los montos (${formatMoney(exactSummary.sumCents, currency)}) tiene que coincidir con el total (${formatMoney(parsedTotalCents, currency)}).`
+          `La suma (${formatMoney(exactSummary.sumCents, currency)}) debe igualar al total (${formatMoney(parsedTotalCents, currency)}).`
         );
         return;
       }
@@ -810,7 +786,6 @@ export function ExpenseForm({
     }
   }
 
-  // Integrantes elegibles para "Asignar diferencia" en Montos exactos
   const singleEmptyCheckedMember = useMemo(() => {
     if (
       exactSummary.diffCents === null ||
@@ -909,25 +884,25 @@ export function ExpenseForm({
 
   return (
     <section
-      className={`rounded-2xl border border-zinc-700 bg-zinc-900 p-4 transition-[padding] ${
+      className={`rounded-2xl border border-border bg-surface p-4 transition-[padding] ${
         focusedField !== null ? 'pb-32' : ''
       }`}
     >
       <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-zinc-100">
+        <h2 className="font-display text-sm font-bold text-text">
           {isEditing ? 'Editar gasto' : 'Nuevo gasto'}
         </h2>
         <button
           type="button"
           onClick={onCancel}
-          className="text-xs font-medium text-zinc-400 transition hover:text-zinc-100"
+          className="text-xs font-medium text-text-muted transition hover:text-text"
         >
           Cancelar
         </button>
       </div>
 
       {formError && (
-        <div className="mb-4 rounded-xl border border-red-900/60 bg-red-950/50 px-3.5 py-2.5 text-xs text-red-200">
+        <div className="mb-4 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-accent-bright">
           {formError}
         </div>
       )}
@@ -936,7 +911,7 @@ export function ExpenseForm({
         <div>
           <label
             htmlFor="expense-title"
-            className="mb-1 block text-xs text-zinc-400"
+            className="mb-1 block text-xs text-text-muted"
           >
             Descripción
           </label>
@@ -946,8 +921,8 @@ export function ExpenseForm({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={120}
-            placeholder="Ej. Asado y carbón"
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+            placeholder="Ej. Cena"
+            className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
           />
         </div>
 
@@ -956,17 +931,17 @@ export function ExpenseForm({
             <div className="mb-1 flex items-center justify-between gap-1">
               <label
                 htmlFor="expense-amount"
-                className="block text-xs text-zinc-400"
+                className="block text-xs text-text-muted"
               >
                 Total ({currency})
               </label>
               {totalEval.status === 'ok' && hasMathOperator(amountRaw) && (
-                <span className="truncate text-[11px] font-semibold tabular-nums text-emerald-400">
+                <span className="truncate text-[11px] font-semibold tabular-nums text-accent-bright">
                   = {formatMoney(totalEval.cents, currency)}
                 </span>
               )}
               {totalEval.status === 'invalid' && (
-                <span className="text-[11px] font-medium text-red-400">
+                <span className="text-[11px] font-medium text-danger">
                   Inválido
                 </span>
               )}
@@ -982,10 +957,10 @@ export function ExpenseForm({
               onFocus={(e) => handleMathFocus({ kind: 'total' }, e)}
               onBlur={handleMathBlur}
               placeholder="Ej. 15000 o 12000+3000"
-              className={`w-full rounded-xl border bg-zinc-950 px-3.5 py-2.5 text-sm tabular-nums text-zinc-100 placeholder:text-zinc-500 focus:outline-none ${
+              className={`w-full rounded-xl border bg-surface-elevated px-3.5 py-2.5 text-sm tabular-nums text-text placeholder:text-text-muted/60 focus:outline-none ${
                 totalEval.status === 'invalid'
-                  ? 'border-red-500/70 focus:border-red-400'
-                  : 'border-zinc-800 focus:border-zinc-500'
+                  ? 'border-danger focus:border-danger'
+                  : 'border-border focus:border-accent-bright'
               }`}
             />
           </div>
@@ -993,7 +968,7 @@ export function ExpenseForm({
           <div>
             <label
               htmlFor="expense-date"
-              className="mb-1 block text-xs text-zinc-400"
+              className="mb-1 block text-xs text-text-muted"
             >
               Fecha
             </label>
@@ -1002,20 +977,20 @@ export function ExpenseForm({
               type="date"
               value={expenseDate}
               onChange={(e) => setExpenseDate(e.target.value)}
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent focus:outline-none"
             />
           </div>
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] text-zinc-500">
-            Podés escribir cuentas directo (ej. 15000:2 o 300×1,1)
-          </p>
+          <span className="text-[11px] text-text-muted">
+            Admite fórmulas (ej. 15000:2)
+          </span>
           <button
             type="button"
             disabled={parsedTotalCents === null || parsedTotalCents <= 0}
             onClick={handleApplyTip10}
-            className="shrink-0 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+            className="shrink-0 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent-bright transition hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-40"
           >
             +10% propina
           </button>
@@ -1024,7 +999,7 @@ export function ExpenseForm({
         <div>
           <label
             htmlFor="expense-payer"
-            className="mb-1 block text-xs text-zinc-400"
+            className="mb-1 block text-xs text-text-muted"
           >
             Pagó
           </label>
@@ -1032,12 +1007,12 @@ export function ExpenseForm({
             id="expense-payer"
             value={paidByMemberId}
             onChange={(e) => setPaidByMemberId(e.target.value)}
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-zinc-500 focus:outline-none"
+            className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent focus:outline-none"
           >
             {selectableMembers.map((member) => (
               <option key={member.id} value={member.id}>
                 {member.display_name}
-                {member.id === mySeatId ? ' (Vos)' : ''}
+                {member.id === mySeatId ? ' (Tú)' : ''}
                 {member.status === 'archived' ? ' (archivado)' : ''}
               </option>
             ))}
@@ -1045,17 +1020,15 @@ export function ExpenseForm({
         </div>
 
         <div>
-          <span className="mb-1.5 block text-xs text-zinc-400">
-            Cómo se divide
-          </span>
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
+          <span className="mb-1.5 block text-xs text-text-muted">División</span>
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-bg p-1">
             <button
               type="button"
               onClick={() => handleSwitchSplitType('equal')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                 splitType === 'equal'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-100'
+                  ? 'border-border bg-surface-elevated text-text'
+                  : 'border-transparent text-text-muted hover:text-text'
               }`}
             >
               Partes iguales
@@ -1063,10 +1036,10 @@ export function ExpenseForm({
             <button
               type="button"
               onClick={() => handleSwitchSplitType('exact')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                 splitType === 'exact'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-100'
+                  ? 'border-border bg-surface-elevated text-text'
+                  : 'border-transparent text-text-muted hover:text-text'
               }`}
             >
               Montos exactos
@@ -1077,7 +1050,7 @@ export function ExpenseForm({
         {splitType === 'equal' ? (
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-xs text-zinc-400">
+              <span className="text-xs tabular-nums text-text-muted">
                 Participantes ({equalSummary.orderedSelectedIds.length}/
                 {selectableMembers.length})
               </span>
@@ -1086,17 +1059,12 @@ export function ExpenseForm({
                 <button
                   type="button"
                   onClick={handleSelectAllEqual}
-                  className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                  className="text-xs font-medium text-accent-bright hover:brightness-110"
                 >
-                  Seleccionar todos
+                  Todos
                 </button>
               )}
             </div>
-
-            <p className="mb-2 text-[11px] text-zinc-500">
-              Tocá <strong className="text-zinc-300">Fijar</strong> en alguien
-              para asignarle un monto o cuenta fija y repartir el resto igual.
-            </p>
 
             <div className="space-y-1.5">
               {selectableMembers.map((member) => {
@@ -1112,9 +1080,9 @@ export function ExpenseForm({
                     className={`rounded-xl border px-3 py-2 transition ${
                       checked
                         ? isLocked
-                          ? 'border-amber-500/40 bg-amber-500/5'
-                          : 'border-emerald-500/40 bg-emerald-500/10'
-                        : 'border-zinc-800 bg-zinc-950'
+                          ? 'border-warning/50 bg-warning/10'
+                          : 'border-border bg-surface-elevated/80'
+                        : 'border-border/60 bg-bg/50 opacity-60'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -1122,18 +1090,23 @@ export function ExpenseForm({
                         type="button"
                         onClick={() => toggleEqualMember(member.id)}
                         className={`flex min-w-0 flex-1 items-center gap-2 text-left text-sm ${
-                          checked ? 'text-zinc-100' : 'text-zinc-500'
+                          checked ? 'text-text' : 'text-text-muted'
                         }`}
                       >
                         <span
                           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${
                             checked
-                              ? 'border-emerald-400 bg-emerald-500 text-zinc-950'
-                              : 'border-zinc-700 bg-zinc-900'
+                              ? 'border-accent-bright bg-accent/15 text-accent-bright'
+                              : 'border-border bg-bg'
                           }`}
                         >
                           {checked ? '✓' : ''}
                         </span>
+                        <MemberAvatar
+                          name={member.display_name}
+                          seed={member.id}
+                          size="xs"
+                        />
                         <span className="truncate">
                           {member.display_name}
                           {member.status === 'archived' ? ' (archivado)' : ''}
@@ -1142,7 +1115,7 @@ export function ExpenseForm({
 
                       <div className="flex shrink-0 items-center gap-2">
                         {checked && !isLocked && shareCents !== undefined && (
-                          <span className="text-xs font-medium tabular-nums text-emerald-300">
+                          <span className="text-xs font-semibold tabular-nums text-text">
                             {formatMoney(shareCents, currency)}
                           </span>
                         )}
@@ -1153,8 +1126,8 @@ export function ExpenseForm({
                             onClick={() => toggleLockMember(member.id)}
                             className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium transition ${
                               isLocked
-                                ? 'border-amber-500/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-                                : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+                                ? 'border-warning/60 bg-warning/20 text-warning'
+                                : 'border-border bg-bg text-text-muted hover:text-text'
                             }`}
                           >
                             {isLocked ? 'Fijado' : 'Fijar'}
@@ -1164,17 +1137,17 @@ export function ExpenseForm({
                     </div>
 
                     {isLocked && (
-                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-zinc-800/70 pt-2">
+                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/70 pt-2">
                         <div className="min-w-0 flex-1">
                           {lockedEval?.status === 'ok' &&
                             hasMathOperator(lockedRaw) && (
-                              <span className="text-[11px] font-semibold tabular-nums text-emerald-400">
+                              <span className="text-[11px] font-semibold tabular-nums text-accent-bright">
                                 = {formatMoney(lockedEval.cents, currency)}
                               </span>
                             )}
                           {lockedEval?.status === 'invalid' && (
-                            <span className="text-[11px] text-red-400">
-                              Cuenta inválida
+                            <span className="text-[11px] text-danger">
+                              Inválido
                             </span>
                           )}
                           {(!lockedEval ||
@@ -1182,8 +1155,8 @@ export function ExpenseForm({
                             lockedEval.status === 'pending' ||
                             (lockedEval.status === 'ok' &&
                               !hasMathOperator(lockedRaw))) && (
-                            <span className="text-[11px] text-zinc-500">
-                              Monto o fórmula fija
+                            <span className="text-[11px] text-text-muted">
+                              Monto fijo
                             </span>
                           )}
                         </div>
@@ -1208,11 +1181,11 @@ export function ExpenseForm({
                             )
                           }
                           onBlur={handleMathBlur}
-                          placeholder="Ej. 3000 o 2000+1000"
-                          className={`w-36 rounded-lg border bg-zinc-950 px-2.5 py-1.5 text-right text-sm tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none ${
+                          placeholder="Ej. 3000"
+                          className={`w-36 rounded-lg border bg-bg px-2.5 py-1.5 text-right text-sm tabular-nums text-text placeholder:text-text-muted/60 focus:outline-none ${
                             lockedEval?.status === 'invalid'
-                              ? 'border-red-500/70 focus:border-red-400'
-                              : 'border-zinc-700 focus:border-zinc-500'
+                              ? 'border-negative focus:border-negative'
+                              : 'border-border focus:border-accent'
                           }`}
                         />
                       </div>
@@ -1223,23 +1196,21 @@ export function ExpenseForm({
             </div>
 
             {equalSummary.lockedIds.length > 0 && (
-              <div className="mt-2.5 rounded-xl bg-zinc-950/80 px-3 py-2 text-xs">
+              <div className="mt-2.5 rounded-xl border border-border/80 bg-bg/70 px-3 py-2 text-xs">
                 {equalSummary.hasInvalidLocked ? (
-                  <p className="font-medium text-red-300">
-                    Hay un monto fijado con formato inválido.
+                  <p className="font-medium text-negative">
+                    Hay un monto fijado inválido.
                   </p>
                 ) : equalSummary.hasPendingLocked ||
                   equalSummary.hasEmptyLocked ? (
-                  <p className="text-zinc-400">
-                    Completá los montos fijados para calcular el resto.
+                  <p className="text-text-muted">
+                    Completa los montos fijados.
                   </p>
                 ) : equalSummary.remainingCents === null ? (
-                  <p className="text-zinc-500">
-                    Cargá el total arriba para repartir el resto.
-                  </p>
+                  <p className="text-text-muted">Ingresa el total arriba.</p>
                 ) : equalSummary.remainingCents < 0 ? (
-                  <p className="font-medium tabular-nums text-red-300">
-                    Los montos fijados superan el total por{' '}
+                  <p className="font-medium tabular-nums text-negative">
+                    Excede el total por{' '}
                     {formatMoney(
                       Math.abs(equalSummary.remainingCents),
                       currency
@@ -1248,19 +1219,17 @@ export function ExpenseForm({
                   </p>
                 ) : equalSummary.unlockedIds.length === 0 ? (
                   equalSummary.remainingCents === 0 ? (
-                    <p className="font-medium text-emerald-400">
-                      Cierra exacto ✓
-                    </p>
+                    <p className="font-medium text-positive">Cierra exacto</p>
                   ) : (
-                    <p className="font-medium tabular-nums text-amber-300">
-                      Todos están fijados y faltan{' '}
+                    <p className="font-medium tabular-nums text-warning">
+                      Faltan{' '}
                       {formatMoney(equalSummary.remainingCents, currency)}.
                     </p>
                   )
                 ) : (
-                  <p className="tabular-nums text-zinc-300">
-                    Resto a repartir entre {equalSummary.unlockedIds.length}:{' '}
-                    <strong className="text-emerald-300">
+                  <p className="tabular-nums text-text-muted">
+                    Resto entre {equalSummary.unlockedIds.length}:{' '}
+                    <strong className="text-text">
                       {formatMoney(equalSummary.remainingCents, currency)}
                     </strong>
                   </p>
@@ -1270,11 +1239,6 @@ export function ExpenseForm({
           </div>
         ) : (
           <div>
-            <p className="mb-2 text-xs text-zinc-400">
-              Cargá el monto o cuenta de cada participante (dejá vacío o destildá
-              a quien no participa).
-            </p>
-
             <div className="space-y-2">
               {selectableMembers.map((member) => {
                 const isChecked = exactSelectedIds.includes(member.id);
@@ -1293,8 +1257,8 @@ export function ExpenseForm({
                     key={member.id}
                     className={`rounded-xl border px-3 py-2 transition ${
                       isChecked
-                        ? 'border-zinc-800 bg-zinc-950'
-                        : 'border-zinc-900 bg-zinc-950/50 opacity-60'
+                        ? 'border-border bg-surface-elevated/70'
+                        : 'border-border/50 bg-bg/40 opacity-55'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2.5">
@@ -1309,29 +1273,35 @@ export function ExpenseForm({
                           onClick={() => handleToggleExactMember(member.id)}
                           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${
                             isChecked
-                              ? 'border-emerald-400 bg-emerald-500 text-zinc-950'
-                              : 'border-zinc-700 bg-zinc-900'
+                              ? 'border-accent-bright bg-accent/15 text-accent-bright'
+                              : 'border-border bg-bg'
                           }`}
                         >
                           {isChecked ? '✓' : ''}
                         </button>
 
+                        <MemberAvatar
+                          name={member.display_name}
+                          seed={member.id}
+                          size="xs"
+                        />
+
                         <div className="min-w-0">
                           <label
                             htmlFor={`exact-${member.id}`}
-                            className="block truncate text-sm text-zinc-200"
+                            className="block truncate text-sm text-text"
                           >
                             {member.display_name}
                             {member.status === 'archived' ? ' (archivado)' : ''}
                           </label>
                           {showPreview && (
-                            <p className="text-[11px] font-semibold tabular-nums text-emerald-400">
+                            <p className="text-[11px] font-semibold tabular-nums text-accent-bright">
                               = {formatMoney(effectiveCents, currency)}
                             </p>
                           )}
                           {ev?.status === 'invalid' && (
-                            <p className="text-[11px] text-red-400">
-                              Cuenta inválida
+                            <p className="text-[11px] text-danger">
+                              Inválido
                             </p>
                           )}
                         </div>
@@ -1372,10 +1342,10 @@ export function ExpenseForm({
                         }
                         onBlur={handleMathBlur}
                         placeholder="0"
-                        className={`w-32 rounded-lg border bg-zinc-900 px-2.5 py-1.5 text-right text-sm tabular-nums text-zinc-100 placeholder:text-zinc-600 focus:outline-none ${
+                        className={`w-32 rounded-lg border bg-bg px-2.5 py-1.5 text-right text-sm tabular-nums text-text placeholder:text-text-muted/50 focus:outline-none ${
                           ev?.status === 'invalid'
-                            ? 'border-red-500/70 focus:border-red-400'
-                            : 'border-zinc-800 focus:border-zinc-500'
+                            ? 'border-negative focus:border-negative'
+                            : 'border-border focus:border-accent'
                         }`}
                       />
                     </div>
@@ -1384,36 +1354,36 @@ export function ExpenseForm({
               })}
             </div>
 
-            <div className="mt-2.5 space-y-2.5 rounded-xl border border-zinc-800/80 bg-zinc-950/80 px-3 py-2.5 text-xs">
+            <div className="mt-2.5 space-y-2.5 rounded-xl border border-border bg-bg/70 px-3 py-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-zinc-400">
-                  Asignado:{' '}
-                  <strong className="tabular-nums text-zinc-200">
+                <span className="text-text-muted">
+                  Suma:{' '}
+                  <strong className="tabular-nums text-text">
                     {formatMoney(exactSummary.sumCents, currency)}
                   </strong>
                 </span>
 
                 {exactSummary.hasInvalid ? (
-                  <span className="font-medium text-red-400">
-                    Hay una cuenta inválida
+                  <span className="font-medium text-negative">
+                    Cuenta inválida
                   </span>
                 ) : exactSummary.hasPending ? (
-                  <span className="text-zinc-400">Escribiendo cuenta...</span>
+                  <span className="text-text-muted">...</span>
                 ) : exactSummary.diffCents === null ? (
-                  <span className="text-zinc-500">Cargá el total arriba</span>
+                  <span className="text-text-muted">Sin total</span>
                 ) : exactSummary.diffCents === 0 &&
                   parsedTotalCents !== null &&
                   parsedTotalCents > 0 ? (
-                  <span className="font-medium text-emerald-400">
-                    Cierra exacto ✓
+                  <span className="font-semibold text-positive">
+                    Cierra exacto
                   </span>
                 ) : exactSummary.diffCents > 0 ? (
-                  <span className="font-medium tabular-nums text-amber-300">
+                  <span className="font-medium tabular-nums text-warning">
                     Faltan {formatMoney(exactSummary.diffCents, currency)}
                   </span>
                 ) : (
-                  <span className="font-medium tabular-nums text-rose-300">
-                    Te pasaste por{' '}
+                  <span className="font-medium tabular-nums text-negative">
+                    Sobran{' '}
                     {formatMoney(Math.abs(exactSummary.diffCents), currency)}
                   </span>
                 )}
@@ -1425,13 +1395,13 @@ export function ExpenseForm({
                   (parsedTotalCents !== null && parsedTotalCents > 0)) &&
                 (exactSummary.diffCents === null ||
                   exactSummary.diffCents !== 0) && (
-                  <div className="space-y-2 border-t border-zinc-800/80 pt-2">
+                  <div className="space-y-2 border-t border-border pt-2">
                     <div className="flex flex-wrap gap-1.5">
                       {exactSummary.sumCents > 0 && (
                         <button
                           type="button"
                           onClick={handleUseSumAsTotal}
-                          className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-800"
+                          className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 text-[11px] font-medium tabular-nums text-text transition hover:border-text-muted/50"
                         >
                           Usar suma (
                           {formatMoney(exactSummary.sumCents, currency)}) como
@@ -1449,7 +1419,7 @@ export function ExpenseForm({
                                 singleEmptyCheckedMember.id
                               )
                             }
-                            className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+                            className="rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1.5 text-[11px] font-semibold tabular-nums text-accent-bright transition hover:bg-accent/25"
                           >
                             Asignar{' '}
                             {formatMoney(exactSummary.diffCents, currency)} a{' '}
@@ -1465,7 +1435,7 @@ export function ExpenseForm({
                           <button
                             type="button"
                             onClick={() => setAssignPickerOpen((prev) => !prev)}
-                            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:bg-zinc-800"
+                            className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 text-[11px] font-medium tabular-nums text-text-muted transition hover:text-text"
                           >
                             {singleEmptyCheckedMember
                               ? 'Asignar a otro...'
@@ -1483,7 +1453,7 @@ export function ExpenseForm({
                             key={member.id}
                             type="button"
                             onClick={() => handleAssignDifference(member.id)}
-                            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-200"
+                            className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-[11px] font-medium text-text transition hover:border-accent-bright hover:text-accent-bright"
                           >
                             {member.display_name}
                           </button>
@@ -1510,7 +1480,7 @@ export function ExpenseForm({
           <button
             type="submit"
             disabled={submitting}
-            className="flex-1 rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+            className="flex-1 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
           >
             {submitting
               ? 'Guardando...'
@@ -1522,7 +1492,7 @@ export function ExpenseForm({
             type="button"
             onClick={onCancel}
             disabled={submitting}
-            className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-medium text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50"
+            className="rounded-xl border border-border bg-surface-elevated px-4 py-2.5 text-sm font-medium text-text-muted transition hover:text-text disabled:opacity-50"
           >
             Cancelar
           </button>

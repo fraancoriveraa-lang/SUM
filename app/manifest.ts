@@ -5,11 +5,11 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'SUM',
     short_name: 'SUM',
     description:
-      'Organizá tu grupo en un link: dividí gastos, hacé sorteos y coordiná juntadas sin planillas ni cuentas sueltas.',
+      'Organiza tu grupo en un link: divide gastos, haz sorteos y coordina planes sin planillas ni cuentas sueltas.',
     start_url: '/',
     display: 'standalone',
-    background_color: '#0a0a0a',
-    theme_color: '#0a0a0a',
+    background_color: '#151212',
+    theme_color: '#151212',
     lang: 'es-AR',
     icons: [
       {

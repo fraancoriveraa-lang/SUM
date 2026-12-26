@@ -77,22 +77,22 @@ export function MathOperatorBar({
             ? 'max(0.5rem, env(safe-area-inset-bottom))'
             : '0.5rem',
       }}
-      className="border-t border-zinc-700/90 bg-zinc-900/95 px-3 pt-2 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] backdrop-blur"
+      className="border-t border-border bg-surface/95 px-3 pt-2 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] backdrop-blur"
     >
       <div className="mx-auto w-full max-w-md space-y-1.5">
         {showPreviewLine && (
           <div className="flex items-center justify-between gap-2 px-1 text-xs">
-            <span className="truncate text-zinc-400">
+            <span className="truncate text-text-muted">
               {activeLabel || 'Cuenta'}
             </span>
             {previewStatus === 'ok' && previewText ? (
-              <span className="shrink-0 font-semibold tabular-nums text-emerald-400">
+              <span className="shrink-0 font-semibold tabular-nums text-accent-bright">
                 = {previewText}
               </span>
             ) : previewStatus === 'pending' ? (
-              <span className="shrink-0 text-zinc-500">Escribiendo...</span>
+              <span className="shrink-0 text-text-muted">...</span>
             ) : (
-              <span className="shrink-0 font-medium text-red-400">
+              <span className="shrink-0 font-medium text-danger">
                 Cuenta inválida
               </span>
             )}
@@ -108,7 +108,7 @@ export function MathOperatorBar({
               onPointerDown={(e) => e.preventDefault()}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onInsert(symbol)}
-              className="rounded-xl border border-zinc-700/80 bg-zinc-800 py-2 text-center text-base font-semibold text-zinc-100 transition active:scale-95 active:bg-zinc-700"
+              className="rounded-xl border border-border bg-surface-elevated py-2 text-center text-base font-semibold text-text transition active:scale-95 active:border-accent"
             >
               {symbol}
             </button>

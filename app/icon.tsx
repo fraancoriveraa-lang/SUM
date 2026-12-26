@@ -17,9 +17,8 @@ export default function Icon() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: '#0a0a0a',
+          backgroundColor: '#151212',
           borderRadius: 7,
-          position: 'relative',
           fontFamily: 'sans-serif',
         }}
       >
@@ -27,7 +26,7 @@ export default function Icon() {
           style={{
             display: 'flex',
             alignItems: 'baseline',
-            color: '#f4f4f5',
+            color: '#F4EFEA',
             fontSize: 21,
             fontWeight: 800,
             letterSpacing: '-0.04em',
@@ -40,7 +39,7 @@ export default function Icon() {
               width: 5,
               height: 5,
               borderRadius: 9999,
-              backgroundColor: '#10b981',
+              backgroundColor: '#BD3634',
               marginLeft: 1,
             }}
           />

@@ -18,6 +18,7 @@ import type {
 } from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { MemberAvatar } from '../ui/MemberAvatar';
 
 type BalancesTabProps = {
   groupId: string;
@@ -83,7 +84,6 @@ export function BalancesTab({
     [balances]
   );
 
-  // Mostrar todos los activos + archivados que todavía tengan saldo distinto de 0
   const visibleBalances = useMemo(() => {
     const filtered = balances.filter((b) => {
       const member = memberById.get(b.member_id);
@@ -147,7 +147,7 @@ export function BalancesTab({
 
     const amountCents = parseMoneyToCents(settleAmountRaw);
     if (amountCents === null || amountCents <= 0) {
-      onError('Ingresá un monto válido mayor a cero para registrar el pago.');
+      onError('Ingresa un monto mayor a cero.');
       return;
     }
 
@@ -178,8 +178,7 @@ export function BalancesTab({
 
   function openManualForm() {
     onError(null);
-    const defaultFrom =
-      mySeatId ?? manualSelectableMembers[0]?.id ?? '';
+    const defaultFrom = mySeatId ?? manualSelectableMembers[0]?.id ?? '';
     const defaultTo =
       manualSelectableMembers.find((m) => m.id !== defaultFrom)?.id ?? '';
     setManualFromId(defaultFrom);
@@ -193,17 +192,17 @@ export function BalancesTab({
     if (!supabase) return;
 
     if (!manualFromId || !manualToId) {
-      onError('Elegí quién pagó y quién recibió.');
+      onError('Selecciona quién pagó y quién recibió.');
       return;
     }
     if (manualFromId === manualToId) {
-      onError('Quien paga y quien recibe tienen que ser personas distintas.');
+      onError('Quien paga y quien recibe deben ser personas distintas.');
       return;
     }
 
     const amountCents = parseMoneyToCents(manualAmountRaw);
     if (amountCents === null || amountCents <= 0) {
-      onError('Ingresá un monto válido mayor a cero.');
+      onError('Ingresa un monto mayor a cero.');
       return;
     }
 
@@ -256,7 +255,7 @@ export function BalancesTab({
       await onReload();
     } catch (err) {
       setSettlementToDelete(null);
-      onError(getErrorMessage(err, 'No se pudo eliminar el pago registrado.'));
+      onError(getErrorMessage(err, 'No se pudo eliminar el pago.'));
     } finally {
       setDeletingSettlement(false);
     }
@@ -266,58 +265,60 @@ export function BalancesTab({
     <div className="space-y-6">
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-200">
-            Cómo saldar cuentas
+          <h2 className="font-display text-sm font-bold text-text-muted">
+            Por saldar
           </h2>
           {transfers.length > 0 && (
-            <span className="text-xs text-zinc-500">
-              {transfers.length}{' '}
-              {transfers.length === 1 ? 'pago sugerido' : 'pagos sugeridos'}
+            <span className="text-xs tabular-nums text-text-muted">
+              {transfers.length}
             </span>
           )}
         </div>
 
         {transfers.length === 0 ? (
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-5 text-center">
-            <p className="text-sm font-semibold text-emerald-200">
-              ¡Todo saldado!
-            </p>
-            <p className="mt-1 text-xs text-emerald-300/80">
-              Nadie le debe plata a nadie en este grupo.
+          <div className="rounded-2xl border border-positive/30 bg-positive/10 px-4 py-5 text-center">
+            <p className="font-display text-sm font-bold text-positive">
+              Todo saldado
             </p>
           </div>
         ) : (
           <ul className="space-y-2.5">
             {transfers.map((transfer) => {
               const key = `${transfer.from_member_id}->${transfer.to_member_id}`;
+              const fromMember = memberById.get(transfer.from_member_id);
               const toMember = memberById.get(transfer.to_member_id);
               const isSettling = settlingKey === key;
 
               return (
                 <li
                   key={key}
-                  className="rounded-2xl border border-zinc-800 bg-zinc-900 p-4"
+                  className="rounded-2xl border border-border bg-surface p-4"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm text-zinc-200">
-                        <strong className="font-semibold text-zinc-100">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <MemberAvatar
+                        name={fromMember?.display_name ?? 'Integrante'}
+                        seed={transfer.from_member_id}
+                        size="xs"
+                      />
+                      <p className="truncate text-sm text-text">
+                        <strong className="font-semibold">
                           {getDisplayName(transfer.from_member_id)}
                         </strong>{' '}
-                        <span className="text-zinc-500">→</span>{' '}
-                        <strong className="font-semibold text-zinc-100">
+                        <span className="text-text-muted">→</span>{' '}
+                        <strong className="font-semibold">
                           {getDisplayName(transfer.to_member_id)}
                         </strong>
                       </p>
                     </div>
-                    <span className="shrink-0 text-sm font-bold tabular-nums text-emerald-300">
+                    <span className="shrink-0 font-display text-sm font-bold tabular-nums text-text">
                       {formatMoney(transfer.amount_cents, currency)}
                     </span>
                   </div>
 
                   {toMember?.payment_alias && (
-                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-zinc-950/80 px-3 py-1.5">
-                      <span className="truncate font-mono text-xs text-zinc-300">
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-bg/70 px-3 py-1.5">
+                      <span className="truncate font-mono text-xs text-text">
                         {toMember.payment_alias}
                       </span>
                       <button
@@ -325,7 +326,7 @@ export function BalancesTab({
                         onClick={() =>
                           handleCopyAlias(key, toMember.payment_alias!)
                         }
-                        className="shrink-0 text-xs font-medium text-zinc-400 transition hover:text-zinc-100"
+                        className="shrink-0 text-xs font-medium text-text-muted transition hover:text-accent-bright"
                       >
                         {copiedAliasKey === key ? 'Copiado' : 'Copiar alias'}
                       </button>
@@ -337,13 +338,13 @@ export function BalancesTab({
                       onSubmit={(e) =>
                         handleConfirmSuggestedSettlement(e, transfer)
                       }
-                      className="mt-3 space-y-2 border-t border-zinc-800 pt-3"
+                      className="mt-3 space-y-2 border-t border-border pt-3"
                     >
                       <label
                         htmlFor={`settle-${key}`}
-                        className="block text-xs text-zinc-400"
+                        className="block text-xs text-text-muted"
                       >
-                        Monto transferido ({currency})
+                        Monto ({currency})
                       </label>
                       <input
                         id={`settle-${key}`}
@@ -351,23 +352,21 @@ export function BalancesTab({
                         inputMode="decimal"
                         value={settleAmountRaw}
                         onChange={(e) => setSettleAmountRaw(e.target.value)}
-                        className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm tabular-nums text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                        className="w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm tabular-nums text-text focus:border-accent focus:outline-none"
                       />
                       <div className="flex gap-2">
                         <button
                           type="submit"
                           disabled={savingSettlement}
-                          className="flex-1 rounded-xl bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                          className="flex-1 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
                         >
-                          {savingSettlement
-                            ? 'Registrando...'
-                            : 'Confirmar pago'}
+                          {savingSettlement ? 'Guardando...' : 'Confirmar pago'}
                         </button>
                         <button
                           type="button"
                           disabled={savingSettlement}
                           onClick={() => setSettlingKey(null)}
-                          className="rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800"
+                          className="rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text-muted transition hover:text-text"
                         >
                           Cancelar
                         </button>
@@ -377,9 +376,9 @@ export function BalancesTab({
                     <button
                       type="button"
                       onClick={() => startSettlingTransfer(key, transfer)}
-                      className="mt-3 w-full rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700"
+                      className="mt-3 w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50"
                     >
-                      Marcar como pagado
+                      Saldar
                     </button>
                   )}
                 </li>
@@ -391,10 +390,10 @@ export function BalancesTab({
 
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-200">
-            Balance por persona
+          <h2 className="font-display text-sm font-bold text-text-muted">
+            Saldos
           </h2>
-          <span className="text-xs text-zinc-500">
+          <span className="text-xs tabular-nums text-text-muted">
             {visibleBalances.length}
           </span>
         </div>
@@ -409,53 +408,59 @@ export function BalancesTab({
             return (
               <li
                 key={balance.member_id}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3"
               >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="truncate text-sm font-semibold text-zinc-100">
-                      {member?.display_name ?? 'Integrante'}
+                <div className="flex min-w-0 items-center gap-3">
+                  <MemberAvatar
+                    name={member?.display_name ?? 'Integrante'}
+                    seed={balance.member_id}
+                    size="sm"
+                    dashed={isArchived}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-semibold text-text">
+                        {member?.display_name ?? 'Integrante'}
+                      </p>
+                      {isMe && (
+                        <span className="rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text">
+                          Tú
+                        </span>
+                      )}
+                      {isArchived && (
+                        <span className="rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
+                          Archivado
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs tabular-nums text-text-muted">
+                      Pagó {formatMoney(balance.paid_cents, currency)} · Parte{' '}
+                      {formatMoney(balance.owed_cents, currency)}
                     </p>
-                    {isMe && (
-                      <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
-                        Vos
-                      </span>
-                    )}
-                    {isArchived && (
-                      <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-                        Archivado
-                      </span>
-                    )}
                   </div>
-                  <p className="mt-0.5 text-xs text-zinc-500 tabular-nums">
-                    Pagó {formatMoney(balance.paid_cents, currency)} · Le tocó{' '}
-                    {formatMoney(balance.owed_cents, currency)}
-                  </p>
                 </div>
 
                 <div className="shrink-0 text-right">
                   {net > 0 ? (
                     <>
-                      <p className="text-sm font-bold tabular-nums text-emerald-300">
+                      <p className="font-display text-sm font-bold tabular-nums text-positive">
                         +{formatMoney(net, currency)}
                       </p>
-                      <p className="text-[11px] text-emerald-400/80">
-                        Le deben
-                      </p>
+                      <p className="text-[11px] text-positive/80">A favor</p>
                     </>
                   ) : net < 0 ? (
                     <>
-                      <p className="text-sm font-bold tabular-nums text-rose-300">
+                      <p className="font-display text-sm font-bold tabular-nums text-negative">
                         -{formatMoney(Math.abs(net), currency)}
                       </p>
-                      <p className="text-[11px] text-rose-400/80">Debe</p>
+                      <p className="text-[11px] text-negative/80">Debe</p>
                     </>
                   ) : (
                     <>
-                      <p className="text-sm font-semibold tabular-nums text-zinc-400">
+                      <p className="font-display text-sm font-semibold tabular-nums text-text-muted">
                         {formatMoney(0, currency)}
                       </p>
-                      <p className="text-[11px] text-zinc-500">Al día</p>
+                      <p className="text-[11px] text-text-muted">Al día</p>
                     </>
                   )}
                 </div>
@@ -471,20 +476,20 @@ export function BalancesTab({
             <button
               type="button"
               onClick={openManualForm}
-              className="w-full rounded-2xl border border-dashed border-zinc-700 bg-zinc-900/40 px-4 py-3 text-xs font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100"
+              className="w-full rounded-2xl border border-dashed border-border bg-surface/50 px-4 py-3 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
             >
-              + Registrar otro pago manualmente
+              + Registrar pago
             </button>
           ) : (
-            <div className="rounded-2xl border border-zinc-700 bg-zinc-900 p-4">
+            <div className="rounded-2xl border border-border bg-surface p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-zinc-100">
-                  Registrar pago manual
+                <h3 className="font-display text-sm font-bold text-text">
+                  Registrar pago
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowManualForm(false)}
-                  className="text-xs text-zinc-400 hover:text-zinc-100"
+                  className="text-xs text-text-muted hover:text-text"
                 >
                   Cancelar
                 </button>
@@ -495,7 +500,7 @@ export function BalancesTab({
                   <div>
                     <label
                       htmlFor="manual-from"
-                      className="mb-1 block text-xs text-zinc-400"
+                      className="mb-1 block text-xs text-text-muted"
                     >
                       Pagó
                     </label>
@@ -503,7 +508,7 @@ export function BalancesTab({
                       id="manual-from"
                       value={manualFromId}
                       onChange={(e) => setManualFromId(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
                     >
                       {manualSelectableMembers.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -517,7 +522,7 @@ export function BalancesTab({
                   <div>
                     <label
                       htmlFor="manual-to"
-                      className="mb-1 block text-xs text-zinc-400"
+                      className="mb-1 block text-xs text-text-muted"
                     >
                       Recibió
                     </label>
@@ -525,7 +530,7 @@ export function BalancesTab({
                       id="manual-to"
                       value={manualToId}
                       onChange={(e) => setManualToId(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
                     >
                       {manualSelectableMembers.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -540,7 +545,7 @@ export function BalancesTab({
                 <div>
                   <label
                     htmlFor="manual-amount"
-                    className="mb-1 block text-xs text-zinc-400"
+                    className="mb-1 block text-xs text-text-muted"
                   >
                     Monto ({currency})
                   </label>
@@ -551,16 +556,16 @@ export function BalancesTab({
                     value={manualAmountRaw}
                     onChange={(e) => setManualAmountRaw(e.target.value)}
                     placeholder="Ej. 5000"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm tabular-nums text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm tabular-nums text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={savingManual}
-                  className="w-full rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                  className="w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
                 >
-                  {savingManual ? 'Registrando...' : 'Registrar pago'}
+                  {savingManual ? 'Guardando...' : 'Registrar pago'}
                 </button>
               </form>
             </div>
@@ -571,10 +576,12 @@ export function BalancesTab({
       {settlements.length > 0 && (
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-200">
+            <h2 className="font-display text-sm font-bold text-text-muted">
               Pagos registrados
             </h2>
-            <span className="text-xs text-zinc-500">{settlements.length}</span>
+            <span className="text-xs tabular-nums text-text-muted">
+              {settlements.length}
+            </span>
           </div>
 
           <ul className="space-y-2">
@@ -584,26 +591,26 @@ export function BalancesTab({
               return (
                 <li
                   key={settlement.id}
-                  className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 px-4 py-3"
+                  className="rounded-2xl border border-border bg-surface/75 px-4 py-3"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm text-zinc-200">
-                        <span className="font-medium text-zinc-100">
+                      <p className="text-sm text-text">
+                        <span className="font-medium">
                           {getDisplayName(settlement.from_member_id)}
                         </span>{' '}
-                        le pagó a{' '}
-                        <span className="font-medium text-zinc-100">
+                        <span className="text-text-muted">→</span>{' '}
+                        <span className="font-medium">
                           {getDisplayName(settlement.to_member_id)}
                         </span>
                       </p>
-                      <p className="mt-0.5 text-xs text-zinc-500">
+                      <p className="mt-0.5 text-xs text-text-muted">
                         {formatTimestampDate(settlement.settled_at)}
                       </p>
                     </div>
 
                     <div className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="text-sm font-semibold tabular-nums text-emerald-300">
+                      <span className="font-display text-sm font-semibold tabular-nums text-positive">
                         {formatMoney(settlement.amount_cents, currency)}
                       </span>
 
@@ -614,7 +621,7 @@ export function BalancesTab({
                             onError(null);
                             setSettlementToDelete(settlement);
                           }}
-                          className="text-[11px] font-medium text-zinc-500 transition hover:text-red-300"
+                          className="text-[11px] font-medium text-text-muted transition hover:text-text"
                         >
                           Eliminar
                         </button>
@@ -630,10 +637,10 @@ export function BalancesTab({
 
       <ConfirmDialog
         open={settlementToDelete !== null}
-        title="Eliminar pago registrado"
+        title="Eliminar pago"
         description={
           settlementToDelete
-            ? `¿Seguro que querés eliminar el pago de ${getDisplayName(settlementToDelete.from_member_id)} a ${getDisplayName(settlementToDelete.to_member_id)} por ${formatMoney(settlementToDelete.amount_cents, currency)}? Los saldos del grupo se van a recalcular.`
+            ? `¿Seguro que quieres eliminar el pago de ${getDisplayName(settlementToDelete.from_member_id)} a ${getDisplayName(settlementToDelete.to_member_id)} por ${formatMoney(settlementToDelete.amount_cents, currency)}? Los saldos del grupo se recalcularán.`
             : ''
         }
         confirmLabel="Sí, eliminar"

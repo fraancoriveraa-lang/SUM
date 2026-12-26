@@ -11,6 +11,7 @@ import type {
 } from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { MemberAvatar } from '../ui/MemberAvatar';
 
 type MembersSectionProps = {
   group: Group;
@@ -61,7 +62,6 @@ export function MembersSection({
 
   const [togglingPublic, setTogglingPublic] = useState(false);
 
-  // Modales de confirmación para acciones de admin
   const [memberDialog, setMemberDialog] = useState<MemberDialogState>(null);
   const [memberActionBusy, setMemberActionBusy] = useState(false);
 
@@ -81,7 +81,6 @@ export function MembersSection({
     [allMembers]
   );
 
-  // Estado real de cada integrante (cantidad de movimientos y saldo neto en centavos)
   const memberStatsById = useMemo(() => {
     const balances = calculateBalances(
       allMembers.map((m) => m.id),
@@ -165,7 +164,7 @@ export function MembersSection({
     const trimmedAlias = newMemberAlias.trim();
 
     if (!trimmedName) {
-      onError('Escribí el nombre de la persona que querés sumar.');
+      onError('Escribe un nombre para sumar al integrante.');
       return;
     }
 
@@ -214,7 +213,7 @@ export function MembersSection({
     const trimmedAlias = myAliasDraft.trim();
 
     if (!trimmedName) {
-      onError('Tu nombre no puede quedar vacío.');
+      onError('El nombre no puede quedar vacío.');
       return;
     }
 
@@ -357,7 +356,6 @@ export function MembersSection({
     }
   }
 
-  // Datos exactos para el diálogo de integrante abierto
   const removeStats =
     memberDialog?.kind === 'remove'
       ? (memberStatsById.get(memberDialog.member.id) ?? {
@@ -370,8 +368,12 @@ export function MembersSection({
     <div className="space-y-6">
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-300">Integrantes</h2>
-          <span className="text-xs text-zinc-500">{activeMembers.length}</span>
+          <h2 className="font-display text-sm font-bold text-text-muted">
+            Integrantes
+          </h2>
+          <span className="text-xs tabular-nums text-text-muted">
+            {activeMembers.length}
+          </span>
         </div>
 
         <ul className="space-y-2.5">
@@ -384,39 +386,36 @@ export function MembersSection({
             return (
               <li
                 key={member.id}
-                className="rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3"
+                className="rounded-2xl border border-border bg-surface px-4 py-3"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${
-                        isClaimed
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'border border-dashed border-zinc-700 bg-zinc-950 text-zinc-400'
-                      }`}
-                    >
-                      {member.display_name.slice(0, 1).toUpperCase()}
-                    </div>
+                    <MemberAvatar
+                      name={member.display_name}
+                      seed={member.id}
+                      size="md"
+                      dashed={!isClaimed}
+                    />
 
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="truncate text-sm font-semibold text-zinc-100">
+                        <p className="truncate text-sm font-semibold text-text">
                           {member.display_name}
                         </p>
                         {isMe && (
-                          <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
-                            Vos
+                          <span className="rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text">
+                            Tú
                           </span>
                         )}
                         {member.role === 'admin' && (
-                          <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                          <span className="rounded-md bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent-bright">
                             Admin
                           </span>
                         )}
                       </div>
 
-                      <p className="text-xs text-zinc-500">
-                        {isClaimed ? 'En la app' : 'Sin entrar todavía'}
+                      <p className="text-xs text-text-muted">
+                        {isClaimed ? 'Activo' : 'Sin entrar'}
                       </p>
                     </div>
                   </div>
@@ -425,7 +424,7 @@ export function MembersSection({
                     <button
                       type="button"
                       onClick={startEditingMyProfile}
-                      className="shrink-0 rounded-lg border border-zinc-700 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+                      className="shrink-0 rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text transition hover:border-text-muted/50"
                     >
                       Editar
                     </button>
@@ -433,14 +432,14 @@ export function MembersSection({
                 </div>
 
                 {member.payment_alias && !(isMe && editingMyProfile) && (
-                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-zinc-950/80 px-3 py-1.5">
-                    <span className="truncate font-mono text-xs text-zinc-300">
+                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-bg/70 px-3 py-1.5">
+                    <span className="truncate font-mono text-xs text-text">
                       {member.payment_alias}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleCopyAlias(member)}
-                      className="shrink-0 text-xs font-medium text-zinc-400 transition hover:text-zinc-100"
+                      className="shrink-0 text-xs font-medium text-text-muted transition hover:text-accent-bright"
                     >
                       {copiedAliasId === member.id ? 'Copiado' : 'Copiar alias'}
                     </button>
@@ -448,7 +447,7 @@ export function MembersSection({
                 )}
 
                 {canAdminManageMember && !(isMe && editingMyProfile) && (
-                  <div className="mt-2.5 flex justify-end gap-2 border-t border-zinc-800/70 pt-2.5">
+                  <div className="mt-2.5 flex justify-end gap-2 border-t border-border/70 pt-2.5">
                     {isClaimed && (
                       <button
                         type="button"
@@ -456,7 +455,7 @@ export function MembersSection({
                           onError(null);
                           setMemberDialog({ kind: 'release', member });
                         }}
-                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-amber-500/50 hover:text-amber-200"
+                        className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
                       >
                         Liberar
                       </button>
@@ -467,7 +466,7 @@ export function MembersSection({
                         onError(null);
                         setMemberDialog({ kind: 'remove', member });
                       }}
-                      className="rounded-lg border border-red-900/60 bg-red-950/30 px-2.5 py-1 text-xs font-medium text-red-300 transition hover:bg-red-950/60"
+                      className="rounded-lg border border-border bg-transparent px-2.5 py-1 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
                     >
                       Eliminar
                     </button>
@@ -477,15 +476,15 @@ export function MembersSection({
                 {isMe && editingMyProfile && (
                   <form
                     onSubmit={handleSaveMyProfile}
-                    className="mt-3 space-y-2.5 border-t border-zinc-800 pt-3"
+                    className="mt-3 space-y-2.5 border-t border-border pt-3"
                   >
                     <input
                       type="text"
                       value={myNameDraft}
                       onChange={(e) => setMyNameDraft(e.target.value)}
                       maxLength={60}
-                      placeholder="Tu nombre visible"
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                      placeholder="Nombre"
+                      className="w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                     />
                     <input
                       type="text"
@@ -493,20 +492,20 @@ export function MembersSection({
                       onChange={(e) => setMyAliasDraft(e.target.value)}
                       maxLength={100}
                       placeholder="Alias o CVU (opcional)"
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                     />
                     <div className="flex gap-2">
                       <button
                         type="submit"
                         disabled={savingProfile}
-                        className="flex-1 rounded-xl bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                        className="flex-1 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
                       >
                         {savingProfile ? 'Guardando...' : 'Guardar'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setEditingMyProfile(false)}
-                        className="rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800"
+                        className="rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text-muted transition hover:text-text"
                       >
                         Cancelar
                       </button>
@@ -519,14 +518,10 @@ export function MembersSection({
         </ul>
       </section>
 
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-        <h2 className="mb-1 text-sm font-semibold text-zinc-200">
-          Sumar alguien que todavía no entró
+      <section className="rounded-2xl border border-border bg-surface p-4">
+        <h2 className="mb-3 font-display text-sm font-bold text-text">
+          Sumar integrante
         </h2>
-        <p className="mb-3 text-xs text-zinc-400">
-          Después cuando abra el link va a poder tocar su nombre y tomar el
-          lugar.
-        </p>
 
         <form onSubmit={handleAddMember} className="space-y-2.5">
           <input
@@ -534,8 +529,8 @@ export function MembersSection({
             value={newMemberName}
             onChange={(e) => setNewMemberName(e.target.value)}
             maxLength={60}
-            placeholder="Nombre o apodo"
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+            placeholder="Nombre"
+            className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
           />
           <input
             type="text"
@@ -543,12 +538,12 @@ export function MembersSection({
             onChange={(e) => setNewMemberAlias(e.target.value)}
             maxLength={100}
             placeholder="Alias o CVU (opcional)"
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+            className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
           />
           <button
             type="submit"
             disabled={addingMember}
-            className="w-full rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-sm font-semibold text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-50"
+            className="w-full rounded-xl border border-border bg-surface-elevated px-4 py-2.5 text-sm font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-50"
           >
             {addingMember ? 'Sumando...' : 'Sumar al grupo'}
           </button>
@@ -556,14 +551,14 @@ export function MembersSection({
       </section>
 
       {isAdmin && (
-        <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-4">
+        <section className="rounded-2xl border border-border bg-surface/70 p-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-zinc-200">
-                Vista previa pública del link
+              <p className="text-sm font-medium text-text">
+                Vista pública del link
               </p>
-              <p className="text-xs text-zinc-500">
-                Permite ver el resumen de gastos antes de unirse.
+              <p className="text-xs text-text-muted">
+                Muestra resumen de gastos antes de unirse.
               </p>
             </div>
             <button
@@ -573,11 +568,11 @@ export function MembersSection({
               disabled={togglingPublic}
               onClick={handleTogglePublicView}
               className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${
-                group.is_public_view ? 'bg-emerald-500' : 'bg-zinc-700'
+                group.is_public_view ? 'bg-accent' : 'bg-surface-elevated'
               }`}
             >
               <span
-                className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-text transition-transform ${
                   group.is_public_view ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
@@ -587,13 +582,12 @@ export function MembersSection({
       )}
 
       {isAdmin && (
-        <section className="rounded-2xl border border-red-900/60 bg-red-950/20 p-4">
-          <h2 className="text-sm font-semibold text-red-200">
+        <section className="rounded-2xl border border-border bg-surface/70 p-4">
+          <h2 className="font-display text-sm font-bold text-text">
             Zona de peligro
           </h2>
-          <p className="mt-1 text-xs text-red-200/70">
-            Eliminá este grupo y todos sus gastos, pagos e integrantes de forma
-            permanente.
+          <p className="mt-1 text-xs text-text-muted">
+            Elimina el grupo y todo su historial de forma permanente.
           </p>
           <button
             type="button"
@@ -602,14 +596,13 @@ export function MembersSection({
               setDeleteGroupConfirmName('');
               setDeleteGroupOpen(true);
             }}
-            className="mt-3 w-full rounded-xl border border-red-800/80 bg-red-950/60 px-4 py-2.5 text-sm font-semibold text-red-200 transition hover:bg-red-900/70"
+            className="mt-3 w-full rounded-xl border border-border bg-surface-elevated px-4 py-2.5 text-sm font-semibold text-text-muted transition hover:border-danger/60 hover:text-accent-bright"
           >
             Eliminar grupo
           </button>
         </section>
       )}
 
-      {/* Modal: Liberar asiento */}
       <ConfirmDialog
         open={memberDialog?.kind === 'release'}
         title={
@@ -619,7 +612,7 @@ export function MembersSection({
         }
         description={
           memberDialog?.kind === 'release'
-            ? `¿Seguro que querés desvincular a ${memberDialog.member.display_name}? Sus gastos se mantienen y el nombre queda libre para volver a reclamarse.`
+            ? `¿Seguro que quieres desvincular a ${memberDialog.member.display_name}? Sus gastos se mantienen y el nombre queda libre para volver a reclamarse.`
             : ''
         }
         confirmLabel="Desvincular"
@@ -633,7 +626,6 @@ export function MembersSection({
         onClose={() => setMemberDialog(null)}
       />
 
-      {/* Modal: Eliminar / Archivar integrante según su estado real */}
       {memberDialog?.kind === 'remove' && removeStats && (
         <ConfirmDialog
           open
@@ -646,7 +638,7 @@ export function MembersSection({
           }
           description={
             removeStats.movementsCount === 0 ? (
-              `¿Seguro que querés eliminar a ${memberDialog.member.display_name}? No tiene gastos ni pagos, se va a borrar definitivamente.`
+              `¿Seguro que quieres eliminar a ${memberDialog.member.display_name}? No tiene gastos ni pagos, se borrará definitivamente.`
             ) : removeStats.netCents === 0 ? (
               `${memberDialog.member.display_name} participa en ${removeStats.movementsCount} ${
                 removeStats.movementsCount === 1 ? 'movimiento' : 'movimientos'
@@ -656,14 +648,14 @@ export function MembersSection({
                 <span className="block">
                   {memberDialog.member.display_name} todavía tiene un saldo
                   pendiente:{' '}
-                  <strong className="font-semibold tabular-nums text-zinc-100">
+                  <strong className="font-semibold tabular-nums text-text">
                     {removeStats.netCents > 0 ? 'le deben ' : 'debe '}
                     {formatMoney(Math.abs(removeStats.netCents), group.currency)}
                   </strong>
                   .
                 </span>
-                <span className="mt-2 block text-zinc-400">
-                  Primero dejá su saldo en {formatMoney(0, group.currency)}{' '}
+                <span className="mt-2 block text-text-muted">
+                  Primero deja su saldo en {formatMoney(0, group.currency)}{' '}
                   editando gastos o registrando el pago.
                 </span>
               </>
@@ -687,18 +679,17 @@ export function MembersSection({
         />
       )}
 
-      {/* Modal: Eliminar grupo con confirmación escribiendo el nombre exacto */}
       <ConfirmDialog
         open={deleteGroupOpen}
         title={`Eliminar "${group.name}"`}
         description={
           <>
-            <span className="block text-red-200">
-              Esta acción es irreversible y no se puede deshacer.
+            <span className="block text-accent-bright">
+              Esta acción es irreversible.
             </span>
-            <span className="mt-2 block text-zinc-300">
-              Se van a borrar definitivamente{' '}
-              <strong className="text-zinc-100">
+            <span className="mt-2 block text-text-muted">
+              Se borrarán definitivamente{' '}
+              <strong className="tabular-nums text-text">
                 {activeMembers.length}{' '}
                 {activeMembers.length === 1 ? 'integrante' : 'integrantes'}
                 {archivedMembersCount > 0
@@ -706,12 +697,12 @@ export function MembersSection({
                   : ''}
               </strong>
               ,{' '}
-              <strong className="text-zinc-100">
+              <strong className="tabular-nums text-text">
                 {expenses.length}{' '}
                 {expenses.length === 1 ? 'gasto' : 'gastos'}
               </strong>{' '}
               y{' '}
-              <strong className="text-zinc-100">
+              <strong className="tabular-nums text-text">
                 {settlements.length}{' '}
                 {settlements.length === 1
                   ? 'pago registrado'
@@ -731,13 +722,11 @@ export function MembersSection({
         <div>
           <label
             htmlFor="delete-group-confirm"
-            className="mb-1.5 block text-xs text-zinc-400"
+            className="mb-1.5 block text-xs text-text-muted"
           >
-            Escribí{' '}
-            <strong className="font-semibold text-zinc-100">
-              {group.name}
-            </strong>{' '}
-            para habilitar el borrado:
+            Escribe{' '}
+            <strong className="font-semibold text-text">{group.name}</strong>{' '}
+            para confirmar:
           </label>
           <input
             id="delete-group-confirm"
@@ -746,7 +735,7 @@ export function MembersSection({
             onChange={(e) => setDeleteGroupConfirmName(e.target.value)}
             placeholder={group.name}
             autoComplete="off"
-            className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-red-500 focus:outline-none"
+            className="w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted/50 focus:border-danger focus:outline-none"
           />
         </div>
       </ConfirmDialog>

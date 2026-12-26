@@ -11,15 +11,16 @@ type RouletteWheelProps = {
   onSkip: () => void;
 };
 
+// Paleta curada de bar/vermutería acorde a Bar luz roja (#151212 / #1E1A1A)
 const SLICE_COLORS = [
-  '#059669', // emerald-600
-  '#0284c7', // sky-600
-  '#d97706', // amber-600
-  '#7c3aed', // violet-600
-  '#db2777', // pink-600
-  '#0d9488', // teal-600
-  '#ea580c', // orange-600
-  '#4f46e5', // indigo-600
+  '#7A282D', // vino tinto
+  '#A64B3A', // terracota cálida
+  '#6B5B53', // crema ahumado
+  '#3E4F5E', // pizarra cálida
+  '#9E7B42', // ocre suave
+  '#3D6352', // salvia oscura
+  '#6E3B4B', // ciruela vino
+  '#7A523B', // madera cálida
 ];
 
 function polarToCartesian(
@@ -76,7 +77,6 @@ export function RouletteWheel({
       participants.findIndex((p) => p.member_id === winnerId)
     );
     const centerDeg = (winnerIndex + 0.5) * sliceDeg;
-    // Pequeña variación segura dentro de la porción para que no caiga justo en un borde
     const jitter = (Math.random() - 0.5) * sliceDeg * 0.5;
     const finalMod = (((360 - centerDeg + jitter) % 360) + 360) % 360;
     return 5 * 360 + finalMod;
@@ -125,7 +125,6 @@ export function RouletteWheel({
   return (
     <div className="flex flex-col items-center">
       <div className="relative mx-auto w-full max-w-[290px]">
-        {/* Puntero fijo arriba (12 en punto) */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute top-0 left-1/2 z-10 -translate-x-1/2 -translate-y-1"
@@ -133,8 +132,8 @@ export function RouletteWheel({
           <svg width="26" height="24" viewBox="0 0 26 24">
             <polygon
               points="13,22 2,2 24,2"
-              fill="#f4f4f5"
-              stroke="#18181b"
+              fill="#E3655F"
+              stroke="#151212"
               strokeWidth="2.5"
               strokeLinejoin="round"
             />
@@ -178,15 +177,15 @@ export function RouletteWheel({
                   <path
                     d={describeSlicePath(cx, cy, r, startDeg, endDeg)}
                     fill={fill}
-                    stroke="#09090b"
+                    stroke="#151212"
                     strokeWidth={isWinnerHighlighted ? 3 : 2}
-                    opacity={revealed && !isWinnerHighlighted ? 0.55 : 1}
+                    opacity={revealed && !isWinnerHighlighted ? 0.5 : 1}
                   />
                   <g transform={`rotate(${midDeg - 90} ${cx} ${cy})`}>
                     <text
                       x={cx + r * 0.62}
                       y={cy}
-                      fill="#ffffff"
+                      fill="#F4EFEA"
                       fontSize={fontSize}
                       fontWeight={isWinnerHighlighted ? '700' : '600'}
                       textAnchor="middle"
@@ -204,8 +203,8 @@ export function RouletteWheel({
               cx={cx}
               cy={cy}
               r={22}
-              fill="#18181b"
-              stroke="#e4e4e7"
+              fill="#1E1A1A"
+              stroke="#BD3634"
               strokeWidth="3"
             />
           </g>
@@ -216,7 +215,7 @@ export function RouletteWheel({
         <button
           type="button"
           onClick={handleSkip}
-          className="mt-3 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+          className="mt-3 rounded-xl border border-border bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-text-muted transition hover:text-text"
         >
           Saltar
         </button>

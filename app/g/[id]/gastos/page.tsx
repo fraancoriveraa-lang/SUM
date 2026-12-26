@@ -46,7 +46,7 @@ function GroupExpensesContent() {
     <div className="space-y-5">
       <nav
         aria-label="Vistas de gastos"
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5"
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-surface p-1.5"
       >
         <button
           type="button"
@@ -54,15 +54,17 @@ function GroupExpensesContent() {
             setError(null);
             setSubTab('movimientos');
           }}
-          className={`rounded-xl px-3 py-2 text-xs font-semibold transition ${
+          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
             subTab === 'movimientos'
-              ? 'bg-zinc-100 text-zinc-950'
-              : 'text-zinc-400 hover:text-zinc-100'
+              ? 'border-border bg-surface-elevated text-text'
+              : 'border-transparent text-text-muted hover:text-text'
           }`}
         >
           Movimientos
           {expenses.length > 0 && (
-            <span className="ml-1 opacity-70">({expenses.length})</span>
+            <span className="ml-1 tabular-nums opacity-75">
+              ({expenses.length})
+            </span>
           )}
         </button>
 
@@ -72,19 +74,15 @@ function GroupExpensesContent() {
             setError(null);
             setSubTab('saldos');
           }}
-          className={`rounded-xl px-3 py-2 text-xs font-semibold transition ${
+          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
             subTab === 'saldos'
-              ? 'bg-zinc-100 text-zinc-950'
-              : 'text-zinc-400 hover:text-zinc-100'
+              ? 'border-border bg-surface-elevated text-text'
+              : 'border-transparent text-text-muted hover:text-text'
           }`}
         >
           Saldos
           {pendingTransfersCount > 0 && (
-            <span
-              className={`ml-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle ${
-                subTab === 'saldos' ? 'bg-emerald-600' : 'bg-emerald-400'
-              }`}
-            />
+            <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent-bright align-middle" />
           )}
         </button>
       </nav>
@@ -125,7 +123,7 @@ export default function GroupExpensesPage() {
   return (
     <Suspense
       fallback={
-        <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
+        <p className="rounded-2xl border border-border bg-surface/60 px-4 py-8 text-center text-sm text-text-muted">
           Cargando gastos...
         </p>
       }

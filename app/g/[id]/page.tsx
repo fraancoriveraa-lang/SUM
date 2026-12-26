@@ -48,48 +48,46 @@ export default function GroupHomePage() {
 
   return (
     <div className="space-y-4">
-      {/* Card de Gastos */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
+      <section className="rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium tracking-wide text-zinc-400 uppercase">
+            <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
               Gastos
             </p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-zinc-100">
+            <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-text">
               {formatMoney(totalSpentCents, group.currency)}
             </p>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              {expenses.length}{' '}
-              {expenses.length === 1 ? 'gasto cargado' : 'gastos cargados'}
+            <p className="mt-0.5 text-xs tabular-nums text-text-muted">
+              {expenses.length} {expenses.length === 1 ? 'gasto' : 'gastos'}
               {pendingTransfersCount > 0
-                ? ` · ${pendingTransfersCount} ${pendingTransfersCount === 1 ? 'pago pendiente' : 'pagos pendientes'}`
+                ? ` · ${pendingTransfersCount} por saldar`
                 : expenses.length > 0
-                  ? ' · Todo saldado'
+                  ? ' · Al día'
                   : ''}
             </p>
           </div>
 
           <Link
             href={`${basePath}/gastos?new=1`}
-            className="shrink-0 rounded-xl bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white"
+            className="shrink-0 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105"
           >
             + Gasto
           </Link>
         </div>
 
         {mySeat && (
-          <div className="mt-3.5 flex items-center justify-between rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3 py-2.5 text-xs">
-            <span className="text-zinc-400">Tu saldo</span>
+          <div className="mt-3.5 flex items-center justify-between rounded-xl border border-border bg-bg/70 px-3 py-2.5 text-xs">
+            <span className="text-text-muted">Tu saldo</span>
             {myNetCents > 0 ? (
-              <span className="font-semibold tabular-nums text-emerald-300">
-                Te deben {formatMoney(myNetCents, group.currency)}
+              <span className="font-semibold tabular-nums text-positive">
+                +{formatMoney(myNetCents, group.currency)}
               </span>
             ) : myNetCents < 0 ? (
-              <span className="font-semibold tabular-nums text-rose-300">
-                Debés {formatMoney(Math.abs(myNetCents), group.currency)}
+              <span className="font-semibold tabular-nums text-negative">
+                -{formatMoney(Math.abs(myNetCents), group.currency)}
               </span>
             ) : (
-              <span className="font-medium text-zinc-300">Estás al día</span>
+              <span className="font-medium text-text">Al día</span>
             )}
           </div>
         )}
@@ -97,59 +95,54 @@ export default function GroupHomePage() {
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Link
             href={`${basePath}/gastos`}
-            className="rounded-xl border border-zinc-700 bg-zinc-800/80 px-3 py-2 text-center text-xs font-semibold text-zinc-100 transition hover:bg-zinc-800"
+            className="rounded-xl border border-border bg-surface-elevated px-3 py-2 text-center text-xs font-semibold text-text transition hover:border-text-muted/50"
           >
-            Ver gastos
+            Movimientos
           </Link>
           <Link
             href={`${basePath}/gastos?view=saldos`}
-            className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-center text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+            className="rounded-xl border border-border bg-transparent px-3 py-2 text-center text-xs font-medium text-text-muted transition hover:bg-surface-elevated hover:text-text"
           >
-            Ver saldos
+            Saldos
           </Link>
         </div>
       </section>
 
-      {/* Card de Sorteos */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
+      <section className="rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium tracking-wide text-zinc-400 uppercase">
+            <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
               Sorteos
             </p>
             {latestDraw ? (
               <>
-                <p className="mt-1 truncate text-sm font-semibold text-zinc-100">
+                <p className="mt-1 truncate font-display text-sm font-bold text-text">
                   {latestDraw.title}
                 </p>
-                <p className="mt-0.5 text-xs text-emerald-300">
-                  {latestDraw.winners.length === 1 ? 'Ganó ' : 'Ganaron '}
-                  <strong className="font-semibold">
-                    {latestDraw.winners.map((w) => w.display_name).join(', ')}
-                  </strong>
-                  <span className="text-zinc-500">
+                <p className="mt-0.5 text-xs font-medium text-accent-bright">
+                  {latestDraw.winners.map((w) => w.display_name).join(', ')}
+                  <span className="font-normal text-text-muted">
                     {' '}
                     · {formatTimestampDate(latestDraw.created_at)}
                   </span>
                 </p>
               </>
             ) : (
-              <p className="mt-1 text-xs text-zinc-400">
-                ¿No se ponen de acuerdo? Sorteen entre integrantes en segundos.
+              <p className="mt-1 text-xs text-text-muted">
+                Sin sorteos todavía.
               </p>
             )}
           </div>
 
           <Link
             href={`${basePath}/sorteos`}
-            className="shrink-0 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700"
+            className="shrink-0 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50"
           >
-            {latestDraw ? 'Ir a sorteos' : 'Sortear'}
+            {latestDraw ? 'Ver' : 'Sortear'}
           </Link>
         </div>
       </section>
 
-      {/* Invitación rápida cuando el grupo todavía tiene pocos integrantes */}
       {activeMembers.length <= 3 && (
         <InviteCard group={group} onError={setError} />
       )}

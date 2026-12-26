@@ -59,32 +59,32 @@ export function ConfirmDialog({
 
   const confirmClasses =
     tone === 'danger'
-      ? 'bg-red-600 text-white hover:bg-red-500'
+      ? 'bg-danger text-accent-text hover:brightness-110'
       : tone === 'warning'
-        ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
-        : 'bg-zinc-100 text-zinc-950 hover:bg-white';
+        ? 'bg-warning text-bg hover:brightness-110'
+        : 'bg-accent text-accent-text hover:brightness-110';
 
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) {
           onClose();
         }
       }}
     >
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-700 bg-zinc-900 p-5 shadow-2xl">
+      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-5 shadow-2xl">
         <h3
           id="confirm-dialog-title"
-          className="text-base font-semibold text-zinc-100"
+          className="font-display text-base font-bold text-text"
         >
           {title}
         </h3>
 
-        <div className="mt-2 text-sm leading-relaxed text-zinc-300">
+        <div className="mt-2 text-sm leading-relaxed text-text-muted">
           {description}
         </div>
 
@@ -97,7 +97,7 @@ export function ConfirmDialog({
                 type="button"
                 disabled={loading}
                 onClick={onClose}
-                className="flex-1 rounded-xl border border-zinc-700 px-3.5 py-2.5 text-sm font-medium text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50"
+                className="flex-1 rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm font-medium text-text transition hover:border-text-muted/50 disabled:opacity-50"
               >
                 {cancelLabel}
               </button>
@@ -115,7 +115,7 @@ export function ConfirmDialog({
               type="button"
               disabled={loading}
               onClick={onClose}
-              className="w-full rounded-xl bg-zinc-100 px-3.5 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+              className="w-full rounded-xl bg-accent px-3.5 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
             >
               {cancelLabel}
             </button>

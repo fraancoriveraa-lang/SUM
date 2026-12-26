@@ -4,6 +4,7 @@ import type { User } from '@supabase/supabase-js';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { MemberAvatar } from '../components/ui/MemberAvatar';
 import {
   ensureAnonymousSession,
   hasPendingOAuthParams,
@@ -50,10 +51,9 @@ function getGoogleUserInfo(user: User) {
         : null;
 
   const email = user.email ?? null;
-  const label = fullName || email || 'Tu cuenta';
-  const initial = label.slice(0, 1).toUpperCase();
+  const label = fullName || email || 'Cuenta';
 
-  return { fullName, email, avatarUrl, label, initial };
+  return { fullName, email, avatarUrl, label };
 }
 
 function GoogleIcon() {
@@ -173,7 +173,7 @@ export default function HomePage() {
       if (session?.user) {
         setSignedOut(false);
         loadGroups().catch(() => {
-          // Si falla el refresco silencioso, se muestra al interactuar
+          // Refresco silencioso
         });
       } else {
         setGroups([]);
@@ -204,9 +204,7 @@ export default function HomePage() {
       if (isIdentityAlreadyExistsError(err)) {
         setIdentityConflict(true);
       } else {
-        setError(
-          getErrorMessage(err, 'No se pudo conectar con Google. Volvé a intentar.')
-        );
+        setError(getErrorMessage(err, 'No se pudo conectar con Google.'));
       }
       setAuthBusy(false);
     }
@@ -219,9 +217,7 @@ export default function HomePage() {
       setIdentityConflict(false);
       await signInWithGoogle();
     } catch (err) {
-      setError(
-        getErrorMessage(err, 'No se pudo iniciar sesión con Google.')
-      );
+      setError(getErrorMessage(err, 'No se pudo iniciar sesión con Google.'));
       setAuthBusy(false);
     }
   }
@@ -251,7 +247,7 @@ export default function HomePage() {
       setSignedOut(false);
       await loadGroups();
     } catch (err) {
-      setError(getErrorMessage(err, 'No se pudo iniciar sesión como invitado.'));
+      setError(getErrorMessage(err, 'No se pudo iniciar sesión.'));
     } finally {
       setAuthBusy(false);
     }
@@ -264,12 +260,12 @@ export default function HomePage() {
     const trimmedName = displayName.trim();
 
     if (!trimmedGroup || !trimmedName) {
-      setError('Completá el nombre del grupo y tu nombre.');
+      setError('Completa el nombre del grupo y tu nombre.');
       return;
     }
 
     if (!supabase) {
-      setError('Falta configurar .env.local y reiniciar npm run dev.');
+      setError('Falta configurar Supabase.');
       return;
     }
 
@@ -314,16 +310,21 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+    <div className="min-h-dvh text-text">
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 py-8">
-        <header className="mb-6 flex items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">SUM</h1>
-            <p className="text-sm text-zinc-400">Tus grupos</p>
+        <header className="mb-7 flex items-center justify-between gap-3">
+          <div className="flex items-baseline gap-1">
+            <h1 className="font-display text-2xl font-extrabold tracking-[-0.01em] text-text">
+              SUM
+            </h1>
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full bg-accent"
+            />
           </div>
 
           {!loading && googleInfo && (
-            <div className="flex min-w-0 items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 py-1 pr-2.5 pl-1.5">
+            <div className="flex min-w-0 items-center gap-2 rounded-full border border-border bg-surface py-1 pr-2.5 pl-1.5">
               {googleInfo.avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -333,18 +334,16 @@ export default function HomePage() {
                   className="h-6 w-6 shrink-0 rounded-full object-cover"
                 />
               ) : (
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-xs font-semibold text-emerald-300">
-                  {googleInfo.initial}
-                </span>
+                <MemberAvatar name={googleInfo.label} seed={user?.id} size="xs" />
               )}
-              <span className="max-w-28 truncate text-xs text-zinc-200">
+              <span className="max-w-28 truncate text-xs text-text">
                 {googleInfo.label}
               </span>
               <button
                 type="button"
                 disabled={authBusy}
                 onClick={handleSignOut}
-                className="shrink-0 rounded-full border border-zinc-700 px-2 py-0.5 text-[11px] font-medium text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
+                className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-text-muted transition hover:bg-surface-elevated hover:text-text disabled:opacity-50"
               >
                 Salir
               </button>
@@ -356,7 +355,7 @@ export default function HomePage() {
               type="button"
               disabled={authBusy}
               onClick={handleConnectGoogle}
-              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text transition hover:border-text-muted/50 hover:bg-surface-elevated disabled:opacity-50"
             >
               <GoogleIcon />
               {authBusy
@@ -369,20 +368,20 @@ export default function HomePage() {
         </header>
 
         {identityConflict && (
-          <section className="mb-5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
-            <p className="font-semibold text-amber-200">
-              Esa cuenta de Google ya existe en SUM
+          <section className="mb-5 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
+            <p className="font-display font-bold text-text">
+              Esta cuenta de Google ya existe en SUM
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-amber-100/80">
-              Si iniciás sesión con esa cuenta, se van a cargar los grupos que
-              ya tenías guardados ahí (en lugar de esta sesión de invitado).
+            <p className="mt-1 text-xs leading-relaxed text-text-muted">
+              Al iniciar sesión se cargarán los grupos de esa cuenta en lugar de
+              esta sesión local.
             </p>
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
                 disabled={authBusy}
                 onClick={handleSwitchToExistingGoogle}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
               >
                 <GoogleIcon />
                 Iniciar sesión con esa cuenta
@@ -391,7 +390,7 @@ export default function HomePage() {
                 type="button"
                 disabled={authBusy}
                 onClick={() => setIdentityConflict(false)}
-                className="rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800"
+                className="rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text-muted transition hover:text-text"
               >
                 Cancelar
               </button>
@@ -400,18 +399,16 @@ export default function HomePage() {
         )}
 
         {signedOut && !user && (
-          <section className="mb-5 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-            <p className="text-sm font-medium text-zinc-200">Cerraste sesión</p>
-            <p className="mt-1 text-xs text-zinc-400">
-              Entrá con Google para abrir tus grupos en cualquier dispositivo, o
-              seguí como invitado.
+          <section className="mb-5 rounded-2xl border border-border bg-surface p-4">
+            <p className="font-display text-sm font-semibold text-text">
+              Sesión cerrada
             </p>
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
                 disabled={authBusy}
                 onClick={handleSwitchToExistingGoogle}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
               >
                 <GoogleIcon />
                 Entrar con Google
@@ -420,7 +417,7 @@ export default function HomePage() {
                 type="button"
                 disabled={authBusy}
                 onClick={handleContinueAsGuest}
-                className="rounded-xl border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50"
+                className="rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text-muted transition hover:text-text disabled:opacity-50"
               >
                 Seguir sin cuenta
               </button>
@@ -429,27 +426,27 @@ export default function HomePage() {
         )}
 
         {error && (
-          <div className="mb-5 rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-3 text-sm text-red-200">
+          <div className="mb-5 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-accent-bright">
             {error}
           </div>
         )}
 
         {loading ? (
-          <p className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 px-4 py-8 text-center text-sm text-zinc-400">
-            Conectando con Supabase...
+          <p className="rounded-2xl border border-border bg-surface/60 px-4 py-8 text-center text-sm text-text-muted">
+            Cargando...
           </p>
         ) : groups.length === 0 ? (
           <>
-            <section className="mb-6 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-              <h2 className="mb-4 text-sm font-semibold text-zinc-200">
-                Crear nuevo grupo
+            <section className="mb-6 rounded-2xl border border-border bg-surface p-4">
+              <h2 className="mb-4 font-display text-sm font-bold text-text">
+                Crear grupo
               </h2>
 
               <form onSubmit={handleCreateGroup} className="space-y-3">
                 <div>
                   <label
                     htmlFor="group-name"
-                    className="mb-1 block text-xs text-zinc-400"
+                    className="mb-1 block text-xs text-text-muted"
                   >
                     Nombre del grupo
                   </label>
@@ -458,51 +455,52 @@ export default function HomePage() {
                     type="text"
                     value={groupName}
                     onChange={(e) => setGroupName(e.target.value)}
-                    placeholder="Ej. Asado de los jueves"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                    placeholder="Ej. Asado del viernes"
+                    className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="display-name"
-                    className="mb-1 block text-xs text-zinc-400"
+                    className="mb-1 block text-xs text-text-muted"
                   >
-                    Tu nombre en el grupo
+                    Tu nombre
                   </label>
                   <input
                     id="display-name"
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Ej. Tu apodo"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                    placeholder="Ej. Ana"
+                    className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {submitting ? 'Creando...' : 'Crear grupo'}
                 </button>
               </form>
             </section>
 
-            <p className="rounded-2xl border border-dashed border-zinc-800 px-4 py-8 text-center text-sm text-zinc-400">
-              Todavía no estás en ningún grupo. Creá el primero arriba o entrá
-              con un link de invitación.
+            <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-text-muted">
+              Sin grupos todavía.
             </p>
           </>
         ) : (
           <div className="flex flex-1 flex-col gap-5">
             <section>
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-300">
+                <h2 className="font-display text-sm font-bold text-text-muted">
                   Mis grupos
                 </h2>
-                <span className="text-xs text-zinc-500">{groups.length}</span>
+                <span className="text-xs tabular-nums text-text-muted">
+                  {groups.length}
+                </span>
               </div>
 
               <ul className="space-y-2.5">
@@ -510,22 +508,29 @@ export default function HomePage() {
                   <li key={group.id}>
                     <Link
                       href={`/g/${group.id}`}
-                      className="flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3.5 transition hover:border-zinc-700 hover:bg-zinc-900/80 active:scale-[0.99]"
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3.5 transition hover:border-text-muted/40 hover:bg-surface-elevated/70 active:scale-[0.99]"
                     >
-                      <div className="min-w-0 pr-3">
-                        <p className="truncate text-sm font-semibold text-zinc-100">
-                          {group.name}
-                        </p>
-                        <p className="text-xs text-zinc-500">
-                          {group.currency}
-                        </p>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <MemberAvatar
+                          name={group.name}
+                          seed={group.id}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate font-display text-sm font-bold text-text">
+                            {group.name}
+                          </p>
+                          <p className="text-xs text-text-muted">
+                            {group.currency}
+                          </p>
+                        </div>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="rounded-lg bg-zinc-800 px-2.5 py-1 font-mono text-xs text-zinc-300">
+                        <span className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1 font-mono text-xs text-text-muted">
                           {group.invite_code}
                         </span>
-                        <span aria-hidden="true" className="text-zinc-500">
+                        <span aria-hidden="true" className="text-text-muted">
                           →
                         </span>
                       </div>
@@ -543,23 +548,23 @@ export default function HomePage() {
                     setError(null);
                     setShowCreateForm(true);
                   }}
-                  className="flex w-full items-center justify-between rounded-2xl border border-dashed border-zinc-700 bg-zinc-900/40 px-4 py-3.5 text-left transition hover:border-zinc-500 hover:bg-zinc-900/70"
+                  className="flex w-full items-center justify-between rounded-2xl border border-dashed border-border bg-surface/50 px-4 py-3.5 text-left transition hover:border-text-muted/50 hover:bg-surface"
                 >
-                  <span className="text-sm font-semibold text-zinc-200">
+                  <span className="text-sm font-semibold text-text">
                     + Crear grupo
                   </span>
-                  <span className="text-xs text-zinc-500">Nuevo espacio</span>
+                  <span className="text-xs text-text-muted">Nuevo</span>
                 </button>
               ) : (
-                <div className="rounded-2xl border border-zinc-700 bg-zinc-900/80 p-4">
+                <div className="rounded-2xl border border-border bg-surface p-4">
                   <div className="mb-3.5 flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-zinc-100">
-                      Crear nuevo grupo
+                    <h2 className="font-display text-sm font-bold text-text">
+                      Crear grupo
                     </h2>
                     <button
                       type="button"
                       onClick={() => setShowCreateForm(false)}
-                      className="text-xs text-zinc-400 hover:text-zinc-100"
+                      className="text-xs text-text-muted hover:text-text"
                     >
                       Cancelar
                     </button>
@@ -569,7 +574,7 @@ export default function HomePage() {
                     <div>
                       <label
                         htmlFor="group-name"
-                        className="mb-1 block text-xs text-zinc-400"
+                        className="mb-1 block text-xs text-text-muted"
                       >
                         Nombre del grupo
                       </label>
@@ -578,32 +583,32 @@ export default function HomePage() {
                         type="text"
                         value={groupName}
                         onChange={(e) => setGroupName(e.target.value)}
-                        placeholder="Ej. Asado de los jueves"
-                        className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                        placeholder="Ej. Asado del viernes"
+                        className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                       />
                     </div>
 
                     <div>
                       <label
                         htmlFor="display-name"
-                        className="mb-1 block text-xs text-zinc-400"
+                        className="mb-1 block text-xs text-text-muted"
                       >
-                        Tu nombre en el grupo
+                        Tu nombre
                       </label>
                       <input
                         id="display-name"
                         type="text"
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="Ej. Tu apodo"
-                        className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                        placeholder="Ej. Ana"
+                        className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
                       />
                     </div>
 
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="w-full rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                      className="w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {submitting ? 'Creando...' : 'Crear grupo'}
                     </button>
@@ -611,22 +616,6 @@ export default function HomePage() {
                 </div>
               )}
             </section>
-
-            {isGuest && (
-              <p className="mt-auto pt-2 text-center text-xs text-zinc-500">
-                Estás usando SUM como invitado en este navegador. Tocá{' '}
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={handleConnectGoogle}
-                  className="font-medium text-zinc-300 underline decoration-zinc-600 underline-offset-2 hover:text-white"
-                >
-                  Guardar grupos
-                </button>{' '}
-                para vincular tu cuenta de Google y abrirlos desde otro celu o
-                PC.
-              </p>
-            )}
           </div>
         )}
       </main>

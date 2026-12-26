@@ -59,18 +59,18 @@ export function FastReveal({
 
   return (
     <div className="flex flex-col items-center py-4 text-center">
-      <p className="text-xs font-medium tracking-wide text-zinc-400 uppercase">
-        Sorteando...
+      <p className="text-xs font-semibold tracking-wide text-text-muted uppercase">
+        Sorteando
       </p>
-      <div className="mt-3 flex min-h-14 w-full items-center justify-center rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-3">
-        <p className="truncate text-xl font-bold text-emerald-300">
+      <div className="mt-3 flex min-h-14 w-full items-center justify-center rounded-2xl border border-border bg-bg px-4 py-3">
+        <p className="truncate font-display text-xl font-bold text-accent-bright">
           {currentName}
         </p>
       </div>
       <button
         type="button"
         onClick={handleSkip}
-        className="mt-3 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+        className="mt-3 rounded-xl border border-border bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-text-muted transition hover:text-text"
       >
         Saltar
       </button>

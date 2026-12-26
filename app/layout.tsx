@@ -1,10 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { DM_Sans, Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const plusJakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
   subsets: ["latin"],
+  weight: ["600", "700", "800"],
+});
+
+const dmSans = DM_Sans({
+  variable: "--font-dm-sans",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const geistMono = Geist_Mono({
@@ -32,7 +39,7 @@ function getMetadataBase(): URL {
 
 const SITE_TITLE = "SUM — Gastos, sorteos y planes de grupo";
 const SITE_DESCRIPTION =
-  "Organizá tu grupo en un link: dividí gastos, hacé sorteos y coordiná juntadas sin planillas ni cuentas sueltas.";
+  "Organiza tu grupo en un link: divide gastos, haz sorteos y coordina planes sin planillas ni cuentas sueltas.";
 
 export const metadata: Metadata = {
   metadataBase: getMetadataBase(),
@@ -65,16 +72,18 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   interactiveWidget: "resizes-content",
-  themeColor: "#0a0a0a",
+  themeColor: "#151212",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es-AR"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${plusJakartaSans.variable} ${dmSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col text-text">
+        {children}
+      </body>
     </html>
   );
 }

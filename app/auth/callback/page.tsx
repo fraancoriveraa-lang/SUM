@@ -47,14 +47,13 @@ function AuthCallbackContent() {
 
         const friendly =
           oauthError === 'access_denied'
-            ? 'Cancelaste el inicio de sesión con Google.'
-            : oauthErrorDesc || 'No se pudo completar el inicio de sesión con Google.';
+            ? 'Inicio de sesión cancelado.'
+            : oauthErrorDesc || 'No se pudo iniciar sesión con Google.';
         router.replace(`/?auth_error=${encodeURIComponent(friendly)}`);
         return;
       }
 
       try {
-        // getSession espera la inicialización interna de Supabase (incluyendo PKCE detectSessionInUrl)
         const { data: sessionData, error: sessionError } =
           await supabase.auth.getSession();
 
@@ -81,10 +80,7 @@ function AuthCallbackContent() {
           return;
         }
         setError(
-          getErrorMessage(
-            err,
-            'No se pudo completar el inicio de sesión con Google.'
-          )
+          getErrorMessage(err, 'No se pudo iniciar sesión con Google.')
         );
       }
     }
@@ -97,24 +93,24 @@ function AuthCallbackContent() {
   }, [router, searchParams]);
 
   return (
-    <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+    <div className="min-h-dvh text-text">
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-5 py-8">
         {error ? (
-          <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 text-center">
-            <h1 className="mb-2 text-lg font-semibold">
-              No pudimos conectar tu cuenta
+          <section className="rounded-2xl border border-border bg-surface p-6 text-center">
+            <h1 className="mb-2 font-display text-lg font-bold text-text">
+              Error de acceso
             </h1>
-            <p className="mb-5 text-sm text-zinc-400">{error}</p>
+            <p className="mb-5 text-sm text-text-muted">{error}</p>
             <Link
               href="/"
-              className="inline-flex rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white"
+              className="inline-flex rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105"
             >
               Volver a SUM
             </Link>
           </section>
         ) : (
-          <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
-            Conectando tu cuenta de Google...
+          <p className="rounded-2xl border border-border bg-surface/60 px-4 py-8 text-center text-sm text-text-muted">
+            Conectando cuenta...
           </p>
         )}
       </main>
@@ -126,10 +122,10 @@ export default function AuthCallbackPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-dvh bg-zinc-950 text-zinc-100">
+        <div className="min-h-dvh text-text">
           <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-5 py-8">
-            <p className="rounded-2xl border border-zinc-800 bg-zinc-900/50 px-4 py-8 text-center text-sm text-zinc-400">
-              Conectando tu cuenta de Google...
+            <p className="rounded-2xl border border-border bg-surface/60 px-4 py-8 text-center text-sm text-text-muted">
+              Conectando cuenta...
             </p>
           </main>
         </div>

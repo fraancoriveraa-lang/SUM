@@ -10,6 +10,7 @@ import { ensureAnonymousSession, supabase } from '../../lib/supabase';
 import type { ExpenseWithSplits, Member } from '../../lib/types';
 import { getErrorMessage } from '../../lib/utils';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { MemberAvatar } from '../ui/MemberAvatar';
 import { ExpenseForm } from './ExpenseForm';
 
 type ExpensesTabProps = {
@@ -52,15 +53,10 @@ export function ExpensesTab({
     [members]
   );
 
-  const memberNameById = useMemo(() => {
-    const map = new Map<string, string>();
+  const memberById = useMemo(() => {
+    const map = new Map<string, Member>();
     for (const member of members) {
-      map.set(
-        member.id,
-        member.status === 'archived'
-          ? `${member.display_name} (archivado)`
-          : member.display_name
-      );
+      map.set(member.id, member);
     }
     return map;
   }, [members]);
@@ -69,6 +65,14 @@ export function ExpensesTab({
     () => expenses.reduce((sum, exp) => sum + exp.amount_cents, 0),
     [expenses]
   );
+
+  function getMemberLabel(memberId: string): string {
+    const member = memberById.get(memberId);
+    if (!member) return 'Integrante';
+    return member.status === 'archived'
+      ? `${member.display_name} (archivado)`
+      : member.display_name;
+  }
 
   function canManageExpense(expense: ExpenseWithSplits): boolean {
     if (isAdmin) return true;
@@ -111,16 +115,15 @@ export function ExpensesTab({
 
   return (
     <div className="space-y-5">
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+      <section className="rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-xs text-zinc-400">Total gastado</p>
-            <p className="mt-0.5 text-2xl font-bold tabular-nums text-zinc-100">
+            <p className="text-xs text-text-muted">Total</p>
+            <p className="mt-0.5 font-display text-2xl font-extrabold tabular-nums text-text">
               {formatMoney(totalSpentCents, currency)}
             </p>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              {expenses.length}{' '}
-              {expenses.length === 1 ? 'gasto cargado' : 'gastos cargados'}
+            <p className="mt-0.5 text-xs tabular-nums text-text-muted">
+              {expenses.length} {expenses.length === 1 ? 'gasto' : 'gastos'}
             </p>
           </div>
 
@@ -133,9 +136,9 @@ export function ExpensesTab({
                 setExpenseToDelete(null);
                 setCreating(true);
               }}
-              className="shrink-0 rounded-xl bg-zinc-100 px-3.5 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+              className="shrink-0 rounded-xl bg-accent px-3.5 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
             >
-              + Cargar gasto
+              + Gasto
             </button>
           )}
         </div>
@@ -167,22 +170,15 @@ export function ExpensesTab({
       )}
 
       {expenses.length === 0 ? (
-        <section className="rounded-2xl border border-dashed border-zinc-800 px-4 py-8 text-center">
-          <p className="text-sm text-zinc-300">
-            Todavía no cargaron ningún gasto.
-          </p>
-          <p className="mt-1 text-xs text-zinc-500">
-            {activeMembersCount <= 1
-              ? 'Podés sumar más personas desde la pestaña Grupo o cargar el primer gasto ahora.'
-              : 'Tocá "+ Cargar gasto" para empezar a dividir las cuentas.'}
-          </p>
+        <section className="rounded-2xl border border-dashed border-border px-4 py-8 text-center">
+          <p className="text-sm text-text-muted">Sin gastos todavía.</p>
           {activeMembersCount <= 1 && (
             <button
               type="button"
               onClick={onGoToGroupTab}
-              className="mt-4 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+              className="mt-4 rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-xs font-medium text-text transition hover:border-text-muted/50"
             >
-              Invitar o sumar integrantes
+              Sumar integrantes
             </button>
           )}
         </section>
@@ -191,35 +187,42 @@ export function ExpensesTab({
           {expenses.map((expense) => {
             const isExpanded = expandedId === expense.id;
             const canManage = canManageExpense(expense);
-            const payerName =
-              memberNameById.get(expense.paid_by_member_id) ?? 'Integrante';
+            const payerMember = memberById.get(expense.paid_by_member_id);
+            const payerName = getMemberLabel(expense.paid_by_member_id);
 
             return (
               <li
                 key={expense.id}
-                className="rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3.5"
+                className="rounded-2xl border border-border bg-surface px-4 py-3.5"
               >
                 <button
                   type="button"
                   onClick={() =>
                     setExpandedId(isExpanded ? null : expense.id)
                   }
-                  className="flex w-full items-start justify-between gap-3 text-left"
+                  className="flex w-full items-center justify-between gap-3 text-left"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-zinc-100">
-                      {expense.title}
-                    </p>
-                    <p className="mt-0.5 text-xs text-zinc-400">
-                      Pagó {payerName} · {formatShortDate(expense.expense_date)}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <MemberAvatar
+                      name={payerMember?.display_name ?? payerName}
+                      seed={expense.paid_by_member_id}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-text">
+                        {expense.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-text-muted">
+                        {payerName} · {formatShortDate(expense.expense_date)}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="shrink-0 text-right">
-                    <p className="text-sm font-bold tabular-nums text-zinc-100">
+                    <p className="font-display text-sm font-bold tabular-nums text-text">
                       {formatMoney(expense.amount_cents, currency)}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-zinc-500">
+                    <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">
                       {expense.split_type === 'equal'
                         ? `Igual (${expense.splits.length})`
                         : `Exacto (${expense.splits.length})`}
@@ -228,12 +231,13 @@ export function ExpensesTab({
                 </button>
 
                 {isExpanded && (
-                  <div className="mt-3 border-t border-zinc-800 pt-3">
-                    <p className="mb-2 text-[11px] font-medium tracking-wide text-zinc-500 uppercase">
-                      División del gasto
+                  <div className="mt-3 border-t border-border pt-3">
+                    <p className="mb-2 text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+                      División
                     </p>
-                    <ul className="space-y-1.5">
+                    <ul className="space-y-2">
                       {expense.splits.map((split) => {
+                        const splitMember = memberById.get(split.member_id);
                         const showExpression =
                           split.expression !== null &&
                           hasMathOperator(split.expression);
@@ -243,18 +247,26 @@ export function ExpensesTab({
                             key={split.member_id}
                             className="flex items-start justify-between gap-2 text-xs"
                           >
-                            <div className="min-w-0">
-                              <p className="truncate text-zinc-300">
-                                {memberNameById.get(split.member_id) ??
-                                  'Integrante'}
-                              </p>
-                              {showExpression && (
-                                <p className="truncate font-mono text-[11px] text-zinc-500">
-                                  {formatExpressionForDisplay(split.expression!)}
+                            <div className="flex min-w-0 items-start gap-2">
+                              <MemberAvatar
+                                name={splitMember?.display_name ?? 'Integrante'}
+                                seed={split.member_id}
+                                size="xs"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-text">
+                                  {getMemberLabel(split.member_id)}
                                 </p>
-                              )}
+                                {showExpression && (
+                                  <p className="truncate font-mono text-[11px] text-text-muted">
+                                    {formatExpressionForDisplay(
+                                      split.expression!
+                                    )}
+                                  </p>
+                                )}
+                              </div>
                             </div>
-                            <span className="shrink-0 font-medium tabular-nums text-zinc-200">
+                            <span className="shrink-0 font-medium tabular-nums text-text">
                               {formatMoney(split.owed_cents, currency)}
                             </span>
                           </li>
@@ -263,7 +275,7 @@ export function ExpensesTab({
                     </ul>
 
                     {canManage && (
-                      <div className="mt-3.5 border-t border-zinc-800/80 pt-3">
+                      <div className="mt-3.5 border-t border-border/80 pt-3">
                         <div className="flex gap-2">
                           <button
                             type="button"
@@ -273,7 +285,7 @@ export function ExpensesTab({
                               setExpenseToDelete(null);
                               setEditingExpense(expense);
                             }}
-                            className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+                            className="flex-1 rounded-lg border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-text transition hover:border-text-muted/50"
                           >
                             Editar
                           </button>
@@ -283,7 +295,7 @@ export function ExpensesTab({
                               onError(null);
                               setExpenseToDelete(expense);
                             }}
-                            className="rounded-lg border border-red-900/60 bg-red-950/30 px-3 py-1.5 text-xs font-medium text-red-300 transition hover:bg-red-950/60"
+                            className="rounded-lg border border-border bg-transparent px-3 py-1.5 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
                           >
                             Eliminar
                           </button>
@@ -303,7 +315,7 @@ export function ExpensesTab({
         title="Eliminar gasto"
         description={
           expenseToDelete
-            ? `¿Seguro que querés eliminar "${expenseToDelete.title}" (${formatMoney(expenseToDelete.amount_cents, currency)})? Los saldos del grupo se van a recalcular.`
+            ? `¿Seguro que quieres eliminar "${expenseToDelete.title}" (${formatMoney(expenseToDelete.amount_cents, currency)})? Los saldos del grupo se recalcularán.`
             : ''
         }
         confirmLabel="Sí, eliminar"

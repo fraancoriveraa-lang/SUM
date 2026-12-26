@@ -29,7 +29,7 @@ export function InviteCard({ group, onError }: InviteCardProps) {
       setCopiedInvite(true);
       setTimeout(() => setCopiedInvite(false), 2000);
     } else {
-      onError('No se pudo copiar automáticamente. Copiá el link de arriba.');
+      onError('No se pudo copiar automáticamente.');
     }
   }
 
@@ -43,7 +43,7 @@ export function InviteCard({ group, onError }: InviteCardProps) {
       try {
         await navigator.share({
           title: `${group.name} · SUM`,
-          text: `Sumate a "${group.name}" en SUM`,
+          text: `Únete a "${group.name}" en SUM`,
           url,
         });
         return;
@@ -63,19 +63,15 @@ export function InviteCard({ group, onError }: InviteCardProps) {
   }
 
   return (
-    <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+    <section className="rounded-2xl border border-border bg-surface p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-zinc-200">
-          Invitar al grupo
-        </h2>
-        <span className="text-[11px] text-zinc-500">
-          {group.is_public_view
-            ? 'Vista pública activa'
-            : 'Solo integrantes ven gastos'}
+        <h2 className="font-display text-sm font-bold text-text">Invitación</h2>
+        <span className="text-[11px] text-text-muted">
+          {group.is_public_view ? 'Vista pública' : 'Privado'}
         </span>
       </div>
 
-      <p className="mb-3 truncate rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-300">
+      <p className="mb-3 truncate rounded-xl border border-border bg-bg px-3 py-2 font-mono text-xs text-text-muted">
         {inviteUrl}
       </p>
 
@@ -83,14 +79,14 @@ export function InviteCard({ group, onError }: InviteCardProps) {
         <button
           type="button"
           onClick={handleCopyInvite}
-          className="rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2.5 text-sm font-medium text-zinc-100 transition hover:bg-zinc-700"
+          className="rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-sm font-medium text-text transition hover:border-text-muted/50"
         >
-          {copiedInvite ? 'Link copiado' : 'Copiar link'}
+          {copiedInvite ? 'Copiado' : 'Copiar link'}
         </button>
         <button
           type="button"
           onClick={handleShareInvite}
-          className="rounded-xl bg-zinc-100 px-3 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-white"
+          className="rounded-xl bg-accent px-3 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105"
         >
           Compartir
         </button>

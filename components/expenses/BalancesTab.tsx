@@ -33,6 +33,25 @@ type BalancesTabProps = {
   onError: (message: string | null) => void;
 };
 
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`h-4 w-4 shrink-0 text-text-muted transition-transform ${
+        open ? 'rotate-180' : ''
+      }`}
+    >
+      <path d="M5 8l5 5 5-5" />
+    </svg>
+  );
+}
+
 export function BalancesTab({
   groupId,
   currency,
@@ -60,6 +79,9 @@ export function BalancesTab({
   const [settlementToDelete, setSettlementToDelete] =
     useState<Settlement | null>(null);
   const [deletingSettlement, setDeletingSettlement] = useState(false);
+
+  const [showSettlements, setShowSettlements] = useState(false);
+  const [showHistoricalSummary, setShowHistoricalSummary] = useState(false);
 
   const memberById = useMemo(() => {
     const map = new Map<string, Member>();
@@ -113,6 +135,28 @@ export function BalancesTab({
       (m) => m.status === 'active' || nonZeroIds.has(m.id)
     );
   }, [members, balances]);
+
+  const totalSpentCents = useMemo(
+    () => expenses.reduce((acc, exp) => acc + Math.trunc(exp.amount_cents), 0),
+    [expenses]
+  );
+
+  const historicalBalances = useMemo(() => {
+    return balances
+      .filter(
+        (b) =>
+          b.paid_cents > 0 ||
+          b.owed_cents > 0 ||
+          b.sent_cents > 0 ||
+          b.received_cents > 0 ||
+          b.net_cents !== 0
+      )
+      .sort((a, b) => {
+        const nameA = memberById.get(a.member_id)?.display_name ?? '';
+        const nameB = memberById.get(b.member_id)?.display_name ?? '';
+        return nameA.localeCompare(nameB);
+      });
+  }, [balances, memberById]);
 
   function getDisplayName(memberId: string): string {
     const member = memberById.get(memberId);
@@ -436,35 +480,22 @@ export function BalancesTab({
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-xs tabular-nums text-text-muted">
-                      Pagó {formatMoney(balance.paid_cents, currency)} · Parte{' '}
-                      {formatMoney(balance.owed_cents, currency)}
-                    </p>
                   </div>
                 </div>
 
                 <div className="shrink-0 text-right">
                   {net > 0 ? (
-                    <>
-                      <p className="font-display text-sm font-bold tabular-nums text-positive">
-                        +{formatMoney(net, currency)}
-                      </p>
-                      <p className="text-[11px] text-positive/80">A favor</p>
-                    </>
+                    <p className="font-display text-sm font-bold tabular-nums text-positive">
+                      +{formatMoney(net, currency)}
+                    </p>
                   ) : net < 0 ? (
-                    <>
-                      <p className="font-display text-sm font-bold tabular-nums text-negative">
-                        -{formatMoney(Math.abs(net), currency)}
-                      </p>
-                      <p className="text-[11px] text-negative/80">Debe</p>
-                    </>
+                    <p className="font-display text-sm font-bold tabular-nums text-negative">
+                      -{formatMoney(Math.abs(net), currency)}
+                    </p>
                   ) : (
-                    <>
-                      <p className="font-display text-sm font-semibold tabular-nums text-text-muted">
-                        {formatMoney(0, currency)}
-                      </p>
-                      <p className="text-[11px] text-text-muted">Al día</p>
-                    </>
+                    <p className="font-display text-sm font-semibold tabular-nums text-text-muted">
+                      {formatMoney(0, currency)}
+                    </p>
                   )}
                 </div>
               </li>
@@ -577,64 +608,217 @@ export function BalancesTab({
       )}
 
       {settlements.length > 0 && (
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold text-text-muted">
-              Pagos registrados
-            </h2>
-            <span className="text-xs tabular-nums text-text-muted">
-              {settlements.length}
+        <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+          <button
+            type="button"
+            aria-expanded={showSettlements}
+            onClick={() => setShowSettlements((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-surface-elevated/40"
+          >
+            <span className="font-display text-sm font-bold text-text-muted">
+              Pagos registrados{' '}
+              <span className="font-normal tabular-nums">
+                ({settlements.length})
+              </span>
             </span>
-          </div>
+            <ChevronIcon open={showSettlements} />
+          </button>
 
-          <ul className="space-y-2">
-            {settlements.map((settlement) => {
-              const canDelete = canDeleteSettlement(settlement);
+          {showSettlements && (
+            <ul className="space-y-2 border-t border-border p-3.5">
+              {settlements.map((settlement) => {
+                const canDelete = canDeleteSettlement(settlement);
 
-              return (
-                <li
-                  key={settlement.id}
-                  className="rounded-2xl border border-border bg-surface/75 px-4 py-3"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm text-text">
-                        <span className="font-medium">
-                          {getDisplayName(settlement.from_member_id)}
-                        </span>{' '}
-                        <span className="text-text-muted">→</span>{' '}
-                        <span className="font-medium">
-                          {getDisplayName(settlement.to_member_id)}
+                return (
+                  <li
+                    key={settlement.id}
+                    className="rounded-xl border border-border/80 bg-bg/60 px-3.5 py-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm text-text">
+                          <span className="font-medium">
+                            {getDisplayName(settlement.from_member_id)}
+                          </span>{' '}
+                          <span className="text-text-muted">→</span>{' '}
+                          <span className="font-medium">
+                            {getDisplayName(settlement.to_member_id)}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-xs text-text-muted">
+                          {formatTimestampDate(settlement.settled_at)}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <span className="font-display text-sm font-semibold tabular-nums text-positive">
+                          {formatMoney(settlement.amount_cents, currency)}
                         </span>
-                      </p>
-                      <p className="mt-0.5 text-xs text-text-muted">
-                        {formatTimestampDate(settlement.settled_at)}
-                      </p>
-                    </div>
 
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      <span className="font-display text-sm font-semibold tabular-nums text-positive">
-                        {formatMoney(settlement.amount_cents, currency)}
-                      </span>
-
-                      {canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onError(null);
-                            setSettlementToDelete(settlement);
-                          }}
-                          className="text-[11px] font-medium text-text-muted transition hover:text-text"
-                        >
-                          Eliminar
-                        </button>
-                      )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onError(null);
+                              setSettlementToDelete(settlement);
+                            }}
+                            className="text-[11px] font-medium text-text-muted transition hover:text-text"
+                          >
+                            Eliminar
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {(expenses.length > 0 || settlements.length > 0) && (
+        <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+          <button
+            type="button"
+            aria-expanded={showHistoricalSummary}
+            onClick={() => setShowHistoricalSummary((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-surface-elevated/40"
+          >
+            <span className="font-display text-sm font-bold text-text-muted">
+              Resumen histórico
+            </span>
+            <ChevronIcon open={showHistoricalSummary} />
+          </button>
+
+          {showHistoricalSummary && (
+            <div className="space-y-3 border-t border-border p-3.5">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-bg/60 px-3.5 py-3">
+                <div>
+                  <p className="text-xs font-medium text-text-muted">
+                    Total gastado
+                  </p>
+                  <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">
+                    {expenses.length}{' '}
+                    {expenses.length === 1 ? 'gasto' : 'gastos'}
+                  </p>
+                </div>
+                <p className="font-display text-base font-bold tabular-nums text-text">
+                  {formatMoney(totalSpentCents, currency)}
+                </p>
+              </div>
+
+              {historicalBalances.length > 0 && (
+                <ul className="space-y-2.5">
+                  {historicalBalances.map((balance) => {
+                    const member = memberById.get(balance.member_id);
+                    const isMe = mySeatId === balance.member_id;
+                    const isArchived = member?.status === 'archived';
+                    const net = balance.net_cents;
+
+                    return (
+                      <li
+                        key={balance.member_id}
+                        className="rounded-xl border border-border/80 bg-bg/60 p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <MemberAvatar
+                              name={member?.display_name ?? 'Integrante'}
+                              seed={balance.member_id}
+                              size="xs"
+                              claimed={member ? member.user_id !== null : true}
+                            />
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <p className="truncate text-xs font-semibold text-text">
+                                {member?.display_name ?? 'Integrante'}
+                              </p>
+                              {isMe && (
+                                <span className="rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text">
+                                  Tú
+                                </span>
+                              )}
+                              {isArchived && (
+                                <span className="rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
+                                  Archivado
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 text-right">
+                            <p className="text-[10px] text-text-muted">
+                              Saldo neto
+                            </p>
+                            {net > 0 ? (
+                              <p className="font-display text-xs font-bold tabular-nums text-positive">
+                                +{formatMoney(net, currency)}
+                              </p>
+                            ) : net < 0 ? (
+                              <p className="font-display text-xs font-bold tabular-nums text-negative">
+                                -{formatMoney(Math.abs(net), currency)}
+                              </p>
+                            ) : (
+                              <p className="font-display text-xs font-semibold tabular-nums text-text-muted">
+                                {formatMoney(0, currency)}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/70 pt-2.5 text-xs tabular-nums">
+                          <div>
+                            <p className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+                              Gastos
+                            </p>
+                            <div className="mt-1 space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-text-muted">Pagó</span>
+                                <span className="text-text">
+                                  {formatMoney(balance.paid_cents, currency)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-text-muted">
+                                  Su parte
+                                </span>
+                                <span className="text-text">
+                                  {formatMoney(balance.owed_cents, currency)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="border-l border-border/70 pl-2.5">
+                            <p className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+                              Transferencias
+                            </p>
+                            <div className="mt-1 space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-text-muted">Envió</span>
+                                <span className="text-text">
+                                  {formatMoney(balance.sent_cents, currency)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-text-muted">Recibió</span>
+                                <span className="text-text">
+                                  {formatMoney(
+                                    balance.received_cents,
+                                    currency
+                                  )}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
         </section>
       )}
 

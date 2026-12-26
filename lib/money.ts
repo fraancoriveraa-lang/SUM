@@ -1,4 +1,5 @@
 import type {
+  EventMemberSummary,
   ExpenseWithSplits,
   MemberBalance,
   Settlement,
@@ -217,6 +218,47 @@ export function splitEqually(
     member_id,
     owed_cents: base + (index < remainder ? 1 : 0),
   }));
+}
+
+/**
+ * Calcula en centavos enteros cuánto pagó y cuál fue su parte para cada integrante
+ * que participó en al menos un gasto del subconjunto indicado (pagó > 0 o split > 0).
+ */
+export function calculateEventMemberSummaries(
+  expenses: ExpenseWithSplits[]
+): EventMemberSummary[] {
+  const map = new Map<string, EventMemberSummary>();
+
+  function getOrCreate(memberId: string): EventMemberSummary {
+    let entry = map.get(memberId);
+    if (!entry) {
+      entry = {
+        member_id: memberId,
+        paid_cents: 0,
+        owed_cents: 0,
+      };
+      map.set(memberId, entry);
+    }
+    return entry;
+  }
+
+  for (const expense of expenses) {
+    const amount = Math.trunc(expense.amount_cents);
+    if (amount > 0) {
+      getOrCreate(expense.paid_by_member_id).paid_cents += amount;
+    }
+
+    for (const split of expense.splits) {
+      const owed = Math.trunc(split.owed_cents);
+      if (owed > 0) {
+        getOrCreate(split.member_id).owed_cents += owed;
+      }
+    }
+  }
+
+  return Array.from(map.values()).filter(
+    (entry) => entry.paid_cents > 0 || entry.owed_cents > 0
+  );
 }
 
 /**

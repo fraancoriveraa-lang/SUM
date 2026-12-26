@@ -10,21 +10,23 @@ import {
 } from '../../../../lib/money';
 
 export default function GroupActivitiesPage() {
-  const { group, members, expenses, settlements, draws } = useGroupContext();
+  const { group, members, mySeat, expenses, settlements, draws } =
+    useGroupContext();
 
-  const totalSpentCents = useMemo(
-    () => expenses.reduce((acc, exp) => acc + exp.amount_cents, 0),
-    [expenses]
-  );
-
-  const pendingTransfersCount = useMemo(() => {
+  const { myNetCents, pendingTransfersCount } = useMemo(() => {
     const balances = calculateBalances(
       members.map((m) => m.id),
       expenses,
       settlements
     );
-    return calculateMinimumTransfers(balances).length;
-  }, [members, expenses, settlements]);
+    const myBalance = mySeat
+      ? balances.find((b) => b.member_id === mySeat.id)
+      : undefined;
+    return {
+      myNetCents: myBalance?.net_cents ?? 0,
+      pendingTransfersCount: calculateMinimumTransfers(balances).length,
+    };
+  }, [members, mySeat, expenses, settlements]);
 
   const latestDraw = draws[0] ?? null;
   const basePath = `/g/${group.id}`;
@@ -46,15 +48,27 @@ export default function GroupActivitiesPage() {
                   Gastos
                 </p>
                 <p className="mt-0.5 text-xs tabular-nums text-text-muted">
-                  {expenses.length > 0 ? (
+                  {pendingTransfersCount > 0 ? (
                     <>
-                      {formatMoney(totalSpentCents, group.currency)} ·{' '}
-                      {expenses.length}{' '}
-                      {expenses.length === 1 ? 'gasto' : 'gastos'}
-                      {pendingTransfersCount > 0
-                        ? ` · ${pendingTransfersCount} por saldar`
-                        : ' · Al día'}
+                      {pendingTransfersCount} por saldar
+                      {mySeat && myNetCents !== 0 && (
+                        <>
+                          {' · '}
+                          <span
+                            className={
+                              myNetCents > 0
+                                ? 'font-medium text-positive'
+                                : 'font-medium text-negative'
+                            }
+                          >
+                            {myNetCents > 0 ? '+' : '-'}
+                            {formatMoney(Math.abs(myNetCents), group.currency)}
+                          </span>
+                        </>
+                      )}
                     </>
+                  ) : expenses.length > 0 ? (
+                    'Todo saldado'
                   ) : (
                     'Sin gastos todavía.'
                   )}

@@ -85,6 +85,12 @@ export type MemberBalance = {
   net_cents: number;
 };
 
+export type EventMemberSummary = {
+  member_id: string;
+  paid_cents: number;
+  owed_cents: number;
+};
+
 export type SuggestedTransfer = {
   from_member_id: string;
   to_member_id: string;

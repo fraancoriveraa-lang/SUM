@@ -23,11 +23,6 @@ export default function GroupHomePage() {
     setError,
   } = useGroupContext();
 
-  const totalSpentCents = useMemo(
-    () => expenses.reduce((acc, exp) => acc + exp.amount_cents, 0),
-    [expenses]
-  );
-
   const { myNetCents, pendingTransfersCount } = useMemo(() => {
     const balances = calculateBalances(
       members.map((m) => m.id),
@@ -54,17 +49,15 @@ export default function GroupHomePage() {
             <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
               Gastos
             </p>
-            <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-text">
-              {formatMoney(totalSpentCents, group.currency)}
-            </p>
-            <p className="mt-0.5 text-xs tabular-nums text-text-muted">
-              {expenses.length} {expenses.length === 1 ? 'gasto' : 'gastos'}
-              {pendingTransfersCount > 0
-                ? ` · ${pendingTransfersCount} por saldar`
-                : expenses.length > 0
-                  ? ' · Al día'
-                  : ''}
-            </p>
+            {pendingTransfersCount > 0 ? (
+              <p className="mt-1 font-display text-xl font-extrabold tabular-nums text-text">
+                {pendingTransfersCount} por saldar
+              </p>
+            ) : (
+              <p className="mt-1 font-display text-lg font-bold text-positive">
+                Todo saldado
+              </p>
+            )}
           </div>
 
           <Link
@@ -75,7 +68,7 @@ export default function GroupHomePage() {
           </Link>
         </div>
 
-        {mySeat && (
+        {pendingTransfersCount > 0 && mySeat && (
           <div className="mt-3.5 flex items-center justify-between rounded-xl border border-border bg-bg/70 px-3 py-2.5 text-xs">
             <span className="text-text-muted">Tu saldo</span>
             {myNetCents > 0 ? (

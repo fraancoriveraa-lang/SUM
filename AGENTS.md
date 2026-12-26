@@ -63,9 +63,9 @@ SUM es una app web mobile-first que funciona como asistente de actividades para 
 - `/auth/callback`: retorno de Google OAuth (PKCE/linkIdentity).
 - `/u/[code]`: invitación con freno anti-duplicados priorizando reclamar asientos libres.
 - `/g/[id]/layout.tsx` + `components/group/GroupContext.tsx`: shell persistente con estado compartido del grupo y barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**).
-  - `/g/[id]` (**Inicio**): resumen compacto de Gastos (tu saldo + total + `+ Gasto`), último Sorteo e invitación rápida.
-  - `/g/[id]/actividades` (**Actividades**): catálogo de herramientas del grupo (**Gastos** y **Sorteos**).
-  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (eventos opcionales en acordeones dentro de `Movimientos` respaldados por `group_events`; `Saldos` siempre global; marca `Actividades` como activa).
+  - `/g/[id]` (**Inicio**): resumen accionable de Gastos (cantidad por saldar y tu saldo neto si hay pendientes, o `"Todo saldado"`, sin total histórico + `+ Gasto`), último Sorteo e invitación rápida.
+  - `/g/[id]/actividades` (**Actividades**): catálogo de herramientas del grupo (**Gastos** con estado de pendientes o `"Todo saldado"`, sin total histórico, y **Sorteos**).
+  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (eventos opcionales en acordeones dentro de `Movimientos` sobre `group_events`, con total por evento y bloque colapsable `Resumen del evento` de `Pagó` / `Su parte`; `Saldos` siempre global con `Por saldar`, lista limpia de `Saldos` y acordeones colapsados por defecto `Pagos registrados` y `Resumen histórico` con total acumulado y desglose de gastos/transferencias por integrante; marca `Actividades` como activa).
   - `/g/[id]/sorteos`: módulo de sorteos (`components/draws/`) con ruleta SVG pura e historial (marca `Actividades` como activa).
   - `/g/[id]/grupo`: integrantes, invitación, perfil propio, acciones de admin y Zona de peligro (`components/group/`).
 - Lógica pura separada en `lib/money.ts`, `lib/math-input.ts`, `lib/types.ts`, `lib/utils.ts`.

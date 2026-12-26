@@ -1,12 +1,14 @@
 'use client';
 
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
   type FocusEvent,
   type FormEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   appendMultiplier,
   evaluateMathExpression,
@@ -41,6 +43,7 @@ type ExpenseFormProps = {
   defaultEventId?: string | null;
   mySeatId: string | null;
   initialExpense?: ExpenseWithSplits | null;
+  onEventCreated?: (event: GroupEvent) => void;
   onSaved: () => Promise<void>;
   onCancel: () => void;
 };
@@ -68,10 +71,14 @@ export function ExpenseForm({
   defaultEventId = null,
   mySeatId,
   initialExpense = null,
+  onEventCreated,
   onSaved,
   onCancel,
 }: ExpenseFormProps) {
   const isEditing = Boolean(initialExpense);
+  const [mounted, setMounted] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineEventTitleRef = useRef<HTMLInputElement | null>(null);
 
   const selectableMembers = useMemo(() => {
     if (!initialExpense) {
@@ -98,6 +105,14 @@ export function ExpenseForm({
   const [eventId, setEventId] = useState<string>(
     initialExpense?.event_id ?? defaultEventId ?? ''
   );
+  const [localCreatedEvents, setLocalCreatedEvents] = useState<GroupEvent[]>(
+    []
+  );
+  const [showInlineEventCreator, setShowInlineEventCreator] = useState(false);
+  const [inlineEventTitle, setInlineEventTitle] = useState('');
+  const [inlineEventDate, setInlineEventDate] = useState('');
+  const [creatingInlineEvent, setCreatingInlineEvent] = useState(false);
+  const [inlineEventError, setInlineEventError] = useState<string | null>(null);
   const [paidByMemberId, setPaidByMemberId] = useState(
     initialExpense?.paid_by_member_id ??
       mySeatId ??
@@ -158,6 +173,102 @@ export function ExpenseForm({
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const availableEvents = useMemo(() => {
+    const byId = new Map<string, GroupEvent>();
+    for (const ev of events) {
+      byId.set(ev.id, ev);
+    }
+    for (const ev of localCreatedEvents) {
+      byId.set(ev.id, ev);
+    }
+    return Array.from(byId.values()).sort((a, b) => {
+      if (a.event_date && b.event_date && a.event_date !== b.event_date) {
+        return b.event_date.localeCompare(a.event_date);
+      }
+      if (a.event_date && !b.event_date) return -1;
+      if (!a.event_date && b.event_date) return 1;
+      return b.created_at.localeCompare(a.created_at);
+    });
+  }, [events, localCreatedEvents]);
+
+  useEffect(() => {
+    setMounted(true);
+    const raf = requestAnimationFrame(() => {
+      titleInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  useEffect(() => {
+    if (!showInlineEventCreator) return;
+    const raf = requestAnimationFrame(() => {
+      inlineEventTitleRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [showInlineEventCreator]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      if (showInlineEventCreator && !creatingInlineEvent) {
+        setShowInlineEventCreator(false);
+        setInlineEventError(null);
+        return;
+      }
+      if (!submitting && !creatingInlineEvent) {
+        onCancel();
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showInlineEventCreator, creatingInlineEvent, submitting, onCancel]);
+
+  async function handleCreateInlineEvent() {
+    if (!supabase || creatingInlineEvent) return;
+
+    const trimmedTitle = inlineEventTitle.trim();
+    if (!trimmedTitle) {
+      setInlineEventError('Escribe un título para el evento.');
+      return;
+    }
+
+    try {
+      setCreatingInlineEvent(true);
+      setInlineEventError(null);
+
+      await ensureAnonymousSession();
+
+      const { data, error: rpcError } = await supabase.rpc(
+        'create_group_event',
+        {
+          p_group_id: groupId,
+          p_title: trimmedTitle,
+          p_event_date: inlineEventDate.trim() || null,
+        }
+      );
+
+      if (rpcError) throw rpcError;
+
+      const created = data as GroupEvent;
+      setLocalCreatedEvents((prev) => [
+        created,
+        ...prev.filter((ev) => ev.id !== created.id),
+      ]);
+      onEventCreated?.(created);
+      setEventId(created.id);
+      setInlineEventTitle('');
+      setInlineEventDate('');
+      setInlineEventError(null);
+      setShowInlineEventCreator(false);
+    } catch (err) {
+      setInlineEventError(
+        getErrorMessage(err, 'No se pudo crear el evento.')
+      );
+    } finally {
+      setCreatingInlineEvent(false);
+    }
+  }
 
   const totalEval = useMemo(
     () => evaluateMathExpression(amountRaw),
@@ -898,24 +1009,47 @@ export function ExpenseForm({
     exactSummary,
   ]);
 
-  return (
-    <section
-      className={`rounded-2xl border border-border bg-surface p-4 transition-[padding] ${
-        focusedField !== null ? 'pb-32' : ''
-      }`}
+  if (!mounted || typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="expense-form-modal-title"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-bg/80 backdrop-blur-xs sm:items-center sm:p-4"
+      onClick={(e) => {
+        if (
+          e.target === e.currentTarget &&
+          !submitting &&
+          !creatingInlineEvent
+        ) {
+          onCancel();
+        }
+      }}
     >
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="font-display text-sm font-bold text-text">
-          {isEditing ? 'Editar gasto' : 'Nuevo gasto'}
-        </h2>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="text-xs font-medium text-text-muted transition hover:text-text"
-        >
-          Cancelar
-        </button>
-      </div>
+      <section
+        className={`max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-border bg-surface p-4 shadow-2xl transition-[padding] sm:rounded-2xl sm:p-5 ${
+          focusedField !== null ? 'pb-36' : 'pb-6'
+        }`}
+      >
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h2
+            id="expense-form-modal-title"
+            className="font-display text-base font-bold text-text"
+          >
+            {isEditing ? 'Editar gasto' : 'Nuevo gasto'}
+          </h2>
+          <button
+            type="button"
+            disabled={submitting || creatingInlineEvent}
+            onClick={onCancel}
+            className="text-xs font-medium text-text-muted transition hover:text-text disabled:opacity-50"
+          >
+            Cerrar
+          </button>
+        </div>
 
       {formError && (
         <div className="mb-4 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-accent-bright">
@@ -932,6 +1066,7 @@ export function ExpenseForm({
             Descripción
           </label>
           <input
+            ref={titleInputRef}
             id="expense-title"
             type="text"
             value={title}
@@ -1012,28 +1147,125 @@ export function ExpenseForm({
           </button>
         </div>
 
-        {(events.length > 0 || Boolean(defaultEventId) || Boolean(initialExpense?.event_id)) && (
+        {!eventsUnavailable && (
           <div>
-            <label
-              htmlFor="expense-event"
-              className="mb-1 block text-xs text-text-muted"
-            >
-              Juntada
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="expense-event"
+                className="block text-xs text-text-muted"
+              >
+                Evento
+              </label>
+              {!showInlineEventCreator && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInlineEventError(null);
+                    setShowInlineEventCreator(true);
+                  }}
+                  className="text-[11px] font-medium text-accent-bright transition hover:brightness-110"
+                >
+                  + Nuevo evento
+                </button>
+              )}
+            </div>
+
             <select
               id="expense-event"
               value={eventId}
               onChange={(e) => setEventId(e.target.value)}
               className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent-bright focus:outline-none"
             >
-              <option value="">Ninguna</option>
-              {events.map((ev) => (
+              <option value="">Ninguno</option>
+              {availableEvents.map((ev) => (
                 <option key={ev.id} value={ev.id}>
                   {ev.title}
                   {ev.event_date ? ` (${formatShortDate(ev.event_date)})` : ''}
                 </option>
               ))}
             </select>
+
+            {showInlineEventCreator && (
+              <div className="mt-2 space-y-2.5 rounded-xl border border-border bg-bg/80 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-text">
+                    Nuevo evento
+                  </span>
+                  <button
+                    type="button"
+                    disabled={creatingInlineEvent}
+                    onClick={() => {
+                      setShowInlineEventCreator(false);
+                      setInlineEventError(null);
+                    }}
+                    className="text-[11px] text-text-muted hover:text-text"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+
+                {inlineEventError && (
+                  <p className="rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[11px] text-accent-bright">
+                    {inlineEventError}
+                  </p>
+                )}
+
+                <input
+                  ref={inlineEventTitleRef}
+                  type="text"
+                  value={inlineEventTitle}
+                  onChange={(e) => setInlineEventTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleCreateInlineEvent();
+                    }
+                  }}
+                  maxLength={80}
+                  placeholder="Título del evento"
+                  className="w-full rounded-lg border border-border bg-surface-elevated px-3 py-2 text-sm text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
+                />
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label="Fecha del evento (opcional)"
+                    value={inlineEventDate}
+                    onChange={(e) => setInlineEventDate(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleCreateInlineEvent();
+                      }
+                    }}
+                    className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-xs text-text focus:border-accent-bright focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={creatingInlineEvent}
+                    onClick={handleCreateInlineEvent}
+                    className="shrink-0 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
+                  >
+                    {creatingInlineEvent ? 'Creando...' : 'Crear'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creatingInlineEvent}
+                    onClick={() => {
+                      setShowInlineEventCreator(false);
+                      setInlineEventTitle('');
+                      setInlineEventDate('');
+                      setInlineEventError(null);
+                    }}
+                    className="shrink-0 rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-xs font-medium text-text-muted transition hover:text-text disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1522,7 +1754,7 @@ export function ExpenseForm({
         <div className="flex gap-2 pt-1">
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || creatingInlineEvent}
             className="flex-1 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
           >
             {submitting
@@ -1534,13 +1766,15 @@ export function ExpenseForm({
           <button
             type="button"
             onClick={onCancel}
-            disabled={submitting}
+            disabled={submitting || creatingInlineEvent}
             className="rounded-xl border border-border bg-surface-elevated px-4 py-2.5 text-sm font-medium text-text-muted transition hover:text-text disabled:opacity-50"
           >
             Cancelar
           </button>
         </div>
       </form>
-    </section>
+      </section>
+    </div>,
+    document.body
   );
 }

@@ -40,9 +40,9 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 # Contexto técnico y de producto: SUM
 
 ## Visión del producto
-SUM es una app web mobile-first que funciona como asistente de actividades para grupos persistentes (coordinación de salidas, viajes, juntadas o proyectos recurrentes con fricción mínima desde un link).
+SUM es una app web mobile-first que funciona como asistente de actividades para grupos persistentes (coordinación de salidas, viajes, eventos o proyectos recurrentes con fricción mínima desde un link).
 - `/g/[id]` es el hub persistente del grupo con barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**), pensado para sumar módulos de actividades sin romper la navegación.
-- Módulos activos: **Gastos** (split igual/exacto, fórmulas inline, propina +10%, fijar y repartir resto, juntadas opcionales en Movimientos, saldos mínimos globales y liquidaciones) y **Sorteos** (ruleta SVG pura o revelación rápida, exclusión de ganadores previos e historial compartible).
+- Módulos activos: **Gastos** (split igual/exacto, fórmulas inline, propina +10%, fijar y repartir resto, eventos opcionales en Movimientos sobre la tabla `group_events`, saldos mínimos globales y liquidaciones) y **Sorteos** (ruleta SVG pura o revelación rápida, exclusión de ganadores previos e historial compartible).
 - Idioma de UI y copy: español rioplatense.
 
 ## Stack y entorno
@@ -65,7 +65,7 @@ SUM es una app web mobile-first que funciona como asistente de actividades para 
 - `/g/[id]/layout.tsx` + `components/group/GroupContext.tsx`: shell persistente con estado compartido del grupo y barra inferior fija de 3 tabs (**Inicio · Actividades · Grupo**).
   - `/g/[id]` (**Inicio**): resumen compacto de Gastos (tu saldo + total + `+ Gasto`), último Sorteo e invitación rápida.
   - `/g/[id]/actividades` (**Actividades**): catálogo de herramientas del grupo (**Gastos** y **Sorteos**).
-  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (juntadas opcionales en acordeones dentro de `Movimientos`; `Saldos` siempre global; marca `Actividades` como activa).
+  - `/g/[id]/gastos`: módulo de gastos (`components/expenses/`) con sub-tabs **Movimientos | Saldos** (eventos opcionales en acordeones dentro de `Movimientos` respaldados por `group_events`; `Saldos` siempre global; marca `Actividades` como activa).
   - `/g/[id]/sorteos`: módulo de sorteos (`components/draws/`) con ruleta SVG pura e historial (marca `Actividades` como activa).
   - `/g/[id]/grupo`: integrantes, invitación, perfil propio, acciones de admin y Zona de peligro (`components/group/`).
 - Lógica pura separada en `lib/money.ts`, `lib/math-input.ts`, `lib/types.ts`, `lib/utils.ts`.
@@ -82,7 +82,7 @@ SUM es una app web mobile-first que funciona como asistente de actividades para 
 
 ## RPCs en Supabase (`supabase/001` a `005`)
 - Base: `create_group`, `generate_invite_code`, `is_group_admin`, `is_group_member`, `get_group_preview_by_invite`, `claim_member_seat`, `join_group_as_new_member`, `add_group_member`, `update_my_member_profile`
-- Gastos, juntadas y liquidaciones (`001`, `002`, `005`): `create_expense_with_splits` (acepta `p_event_id` opcional), `update_expense_with_splits` (acepta `p_event_id` opcional), `delete_expense`, `create_group_event`, `update_group_event`, `delete_group_event`, `record_settlement`, `delete_settlement`
+- Gastos, eventos (`group_events`) y liquidaciones (`001`, `002`, `005`): `create_expense_with_splits` (acepta `p_event_id` opcional), `update_expense_with_splits` (acepta `p_event_id` opcional), `delete_expense`, `create_group_event`, `update_group_event`, `delete_group_event`, `record_settlement`, `delete_settlement`
 - Administración (`003`, `004`, `005`): `release_member_seat`, `remove_group_member`, `delete_group`
 - Sorteos (`004`): `create_member_draw`, `delete_draw`
 

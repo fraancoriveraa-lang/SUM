@@ -25,6 +25,7 @@ function GroupExpensesContent() {
     events,
     eventsUnavailable,
     settlements,
+    onEventCreated,
     reload,
     setError,
   } = useGroupContext();
@@ -101,6 +102,7 @@ function GroupExpensesContent() {
           events={events}
           eventsUnavailable={eventsUnavailable}
           initialOpenCreate={initialOpenCreate}
+          onEventCreated={onEventCreated}
           onReload={reload}
           onError={setError}
           onGoToGroupTab={() => router.push(`/g/${group.id}/grupo`)}

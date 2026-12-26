@@ -71,7 +71,7 @@ export function MathOperatorBar({
         left: 0,
         right: 0,
         bottom: `${keyboardBottom}px`,
-        zIndex: 60,
+        zIndex: 70,
         paddingBottom:
           keyboardBottom === 0
             ? 'max(0.5rem, env(safe-area-inset-bottom))'

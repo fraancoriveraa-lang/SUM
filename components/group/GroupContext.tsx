@@ -43,6 +43,7 @@ type GroupContextValue = {
   onMemberAdded: (member: Member) => void;
   onMemberUpdated: (member: Member) => void;
   onPublicViewChanged: (isPublicView: boolean) => void;
+  onEventCreated: (event: GroupEvent) => void;
   onDrawCreated: (draw: Draw) => void;
   onDrawDeleted: (drawId: string) => void;
   onGroupDeleted: () => void;
@@ -345,6 +346,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setError(null);
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
   }, [pathname]);
 
   const activeMembers = useMemo(
@@ -380,6 +384,21 @@ export function GroupShell({ children }: { children: ReactNode }) {
     setGroup((prev) =>
       prev ? { ...prev, is_public_view: isPublicView } : prev
     );
+  }, []);
+
+  const handleEventCreated = useCallback((created: GroupEvent) => {
+    setEventsUnavailable(false);
+    setEvents((prev) => {
+      const next = [created, ...prev.filter((e) => e.id !== created.id)];
+      return next.sort((a, b) => {
+        if (a.event_date && b.event_date && a.event_date !== b.event_date) {
+          return b.event_date.localeCompare(a.event_date);
+        }
+        if (a.event_date && !b.event_date) return -1;
+        if (!a.event_date && b.event_date) return 1;
+        return b.created_at.localeCompare(a.created_at);
+      });
+    });
   }, []);
 
   const handleDrawCreated = useCallback((created: Draw) => {
@@ -430,6 +449,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
       onMemberAdded: handleMemberAdded,
       onMemberUpdated: handleMemberUpdated,
       onPublicViewChanged: handlePublicViewChanged,
+      onEventCreated: handleEventCreated,
       onDrawCreated: handleDrawCreated,
       onDrawDeleted: handleDrawDeleted,
       onGroupDeleted: handleGroupDeleted,
@@ -452,6 +472,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
     handleMemberAdded,
     handleMemberUpdated,
     handlePublicViewChanged,
+    handleEventCreated,
     handleDrawCreated,
     handleDrawDeleted,
     handleGroupDeleted,

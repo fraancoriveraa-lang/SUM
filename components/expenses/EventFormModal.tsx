@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
 import type { GroupEvent } from '../../lib/types';
@@ -27,6 +27,7 @@ export function EventFormModal({
   const [eventDate, setEventDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -37,6 +38,10 @@ export function EventFormModal({
     setTitle(initialEvent?.title ?? '');
     setEventDate(initialEvent?.event_date ?? '');
     setError(null);
+
+    requestAnimationFrame(() => {
+      titleInputRef.current?.focus({ preventScroll: true });
+    });
   }, [open, initialEvent]);
 
   useEffect(() => {
@@ -60,7 +65,7 @@ export function EventFormModal({
 
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setError('Escribe un título para la juntada.');
+      setError('Escribe un título para el evento.');
       return;
     }
 
@@ -98,8 +103,8 @@ export function EventFormModal({
         getErrorMessage(
           err,
           isEditing
-            ? 'No se pudo actualizar la juntada.'
-            : 'No se pudo crear la juntada.'
+            ? 'No se pudo actualizar el evento.'
+            : 'No se pudo crear el evento.'
         )
       );
     } finally {
@@ -112,20 +117,20 @@ export function EventFormModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="event-form-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-bg/80 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) {
           onClose();
         }
       }}
     >
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-5 shadow-2xl">
+      <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-t-3xl border border-border bg-surface p-5 shadow-2xl sm:rounded-2xl">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h3
             id="event-form-title"
             className="font-display text-base font-bold text-text"
           >
-            {isEditing ? 'Editar juntada' : 'Nueva juntada'}
+            {isEditing ? 'Editar evento' : 'Nuevo evento'}
           </h3>
           <button
             type="button"
@@ -133,7 +138,7 @@ export function EventFormModal({
             onClick={onClose}
             className="text-xs font-medium text-text-muted transition hover:text-text"
           >
-            Cancelar
+            Cerrar
           </button>
         </div>
 
@@ -152,13 +157,13 @@ export function EventFormModal({
               Título
             </label>
             <input
+              ref={titleInputRef}
               id="event-title"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={80}
               placeholder="Ej. Asado de fin de año"
-              autoFocus
               className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
             />
           </div>
@@ -204,11 +209,7 @@ export function EventFormModal({
               disabled={submitting}
               className="flex-1 rounded-xl bg-accent px-3.5 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
             >
-              {submitting
-                ? 'Guardando...'
-                : isEditing
-                  ? 'Guardar'
-                  : 'Crear'}
+              {submitting ? 'Guardando...' : isEditing ? 'Guardar' : 'Crear'}
             </button>
           </div>
         </form>

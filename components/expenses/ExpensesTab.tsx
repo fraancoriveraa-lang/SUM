@@ -25,6 +25,7 @@ type ExpensesTabProps = {
   events: GroupEvent[];
   eventsUnavailable?: boolean;
   initialOpenCreate?: boolean;
+  onEventCreated: (event: GroupEvent) => void;
   onReload: () => Promise<void>;
   onError: (message: string | null) => void;
   onGoToGroupTab: () => void;
@@ -62,6 +63,7 @@ export function ExpensesTab({
   events,
   eventsUnavailable = false,
   initialOpenCreate = false,
+  onEventCreated,
   onReload,
   onError,
   onGoToGroupTab,
@@ -77,7 +79,7 @@ export function ExpensesTab({
     useState<ExpenseWithSplits | null>(null);
   const [deletingExpense, setDeletingExpense] = useState(false);
 
-  // Juntadas (modales y acordeones)
+  // Eventos (modales y acordeones)
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<GroupEvent | null>(null);
   const [eventToDelete, setEventToDelete] = useState<GroupEvent | null>(null);
@@ -99,7 +101,7 @@ export function ExpensesTab({
   );
   const initializedDefaultAccordionRef = useRef(sortedEvents.length > 0);
 
-  // Si las juntadas llegan después del primer render, desplegar solo la más reciente
+  // Si los eventos llegan después del primer render, desplegar solo el más reciente
   useEffect(() => {
     if (!initializedDefaultAccordionRef.current && sortedEvents.length > 0) {
       initializedDefaultAccordionRef.current = true;
@@ -223,6 +225,12 @@ export function ExpensesTab({
     await onReload();
   }
 
+  function handleInlineEventCreated(created: GroupEvent) {
+    onEventCreated(created);
+    initializedDefaultAccordionRef.current = true;
+    setOpenAccordions((prev) => ({ ...prev, [created.id]: true }));
+  }
+
   async function handleConfirmDeleteEvent() {
     if (!supabase || !eventToDelete) return;
 
@@ -243,7 +251,7 @@ export function ExpensesTab({
       await onReload();
     } catch (err) {
       setEventToDelete(null);
-      onError(getErrorMessage(err, 'No se pudo eliminar la juntada.'));
+      onError(getErrorMessage(err, 'No se pudo eliminar el evento.'));
     } finally {
       setDeletingEvent(false);
     }
@@ -395,31 +403,29 @@ export function ExpensesTab({
             </p>
           </div>
 
-          {!creating && !editingExpense && (
-            <div className="flex shrink-0 flex-col items-end gap-2">
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            <button
+              type="button"
+              disabled={activeMembersCount === 0}
+              onClick={() => openCreateExpense(null)}
+              className="rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
+            >
+              + Gasto
+            </button>
+            {!eventsUnavailable && (
               <button
                 type="button"
-                disabled={activeMembersCount === 0}
-                onClick={() => openCreateExpense(null)}
-                className="rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
+                onClick={() => {
+                  onError(null);
+                  setEditingEvent(null);
+                  setEventModalOpen(true);
+                }}
+                className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-[11px] font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
               >
-                + Gasto
+                + Nuevo evento
               </button>
-              {!eventsUnavailable && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onError(null);
-                    setEditingEvent(null);
-                    setEventModalOpen(true);
-                  }}
-                  className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-[11px] font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
-                >
-                  + Nueva juntada
-                </button>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </section>
 
@@ -433,6 +439,7 @@ export function ExpensesTab({
           eventsUnavailable={eventsUnavailable}
           defaultEventId={createDefaultEventId}
           mySeatId={mySeatId}
+          onEventCreated={handleInlineEventCreated}
           onSaved={handleSavedExpense}
           onCancel={() => {
             setCreating(false);
@@ -451,12 +458,13 @@ export function ExpensesTab({
           eventsUnavailable={eventsUnavailable}
           mySeatId={mySeatId}
           initialExpense={editingExpense}
+          onEventCreated={handleInlineEventCreated}
           onSaved={handleSavedExpense}
           onCancel={() => setEditingExpense(null)}
         />
       )}
 
-      {/* Sin juntadas: lista plana exacta como antes */}
+      {/* Sin eventos: lista plana exacta como antes */}
       {sortedEvents.length === 0 ? (
         expenses.length === 0 ? (
           <section className="rounded-2xl border border-dashed border-border px-4 py-8 text-center">
@@ -477,7 +485,7 @@ export function ExpensesTab({
           </ul>
         )
       ) : (
-        /* Con 1 o más juntadas: acordeones por juntada + bloque opcional Sin juntada */
+        /* Con 1 o más eventos: acordeones por evento + bloque opcional Sin evento */
         <div className="space-y-3">
           {sortedEvents.map((ev) => {
             const evExpenses = expensesByEventId.get(ev.id) ?? [];
@@ -568,7 +576,7 @@ export function ExpensesTab({
                         }}
                         className="text-xs font-medium text-text-muted transition hover:text-text"
                       >
-                        Editar juntada
+                        Editar evento
                       </button>
 
                       {canDeleteEvent(ev) && (
@@ -607,7 +615,7 @@ export function ExpensesTab({
               >
                 <div className="min-w-0">
                   <h3 className="font-display text-sm font-bold text-text-muted">
-                    Sin juntada
+                    Sin evento
                   </h3>
                   <p className="mt-0.5 text-xs tabular-nums text-text-muted">
                     {ungroupedExpenses.length}{' '}
@@ -656,16 +664,16 @@ export function ExpensesTab({
 
       <ConfirmDialog
         open={eventToDelete !== null}
-        title="Eliminar juntada"
+        title="Eliminar evento"
         description={
           eventToDelete
             ? deleteEventExpenseCount > 0
-              ? `Se elimina la juntada "${eventToDelete.title}". Sus ${deleteEventExpenseCount} ${
+              ? `Se elimina el evento "${eventToDelete.title}". Sus ${deleteEventExpenseCount} ${
                   deleteEventExpenseCount === 1
                     ? 'gasto queda'
                     : 'gastos quedan'
-                } en Sin juntada.`
-              : `¿Eliminar la juntada "${eventToDelete.title}"?`
+                } en Sin evento.`
+              : `¿Eliminar el evento "${eventToDelete.title}"?`
             : ''
         }
         confirmLabel="Sí, eliminar"

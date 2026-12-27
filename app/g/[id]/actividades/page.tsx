@@ -254,7 +254,7 @@ export default function GroupActivitiesPage() {
               </span>
               <div className="min-w-0">
                 <p className="font-display text-sm font-bold text-text">
-                  Juegos
+                  Torneos
                 </p>
                 <p className="mt-0.5 truncate text-xs text-text-muted">
                   {topTournament ? (

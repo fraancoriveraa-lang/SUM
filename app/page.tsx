@@ -369,12 +369,9 @@ export default function HomePage() {
 
         {identityConflict && (
           <section className="mb-5 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
-            <p className="font-display font-bold text-text">
-              Esta cuenta de Google ya existe en SUM
-            </p>
-            <p className="mt-1 text-xs leading-relaxed text-text-muted">
-              Al iniciar sesión se cargarán los grupos de esa cuenta en lugar de
-              esta sesión local.
+            <p className="text-xs leading-relaxed text-text">
+              Ese mail ya tiene otra cuenta en SUM. Al entrar se cargarán sus
+              grupos y lo de esta sesión de invitado no se fusiona.
             </p>
             <div className="mt-3 flex gap-2">
               <button

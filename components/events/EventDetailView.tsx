@@ -281,27 +281,17 @@ export function EventDetailView({ eventId }: { eventId: string }) {
 
   if (!event) {
     return (
-      <div className="space-y-4">
+      <section className="rounded-2xl border border-border bg-surface p-6 text-center">
+        <p className="text-sm font-medium text-text">
+          No se encontró este evento.
+        </p>
         <Link
           href={basePath}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted transition hover:text-text"
+          className="mt-4 inline-flex rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50"
         >
-          <span aria-hidden="true">←</span>
-          Inicio
+          Ir a Inicio
         </Link>
-
-        <section className="rounded-2xl border border-border bg-surface p-6 text-center">
-          <p className="text-sm font-medium text-text">
-            No se encontró este evento.
-          </p>
-          <Link
-            href={basePath}
-            className="mt-4 inline-flex rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50"
-          >
-            ← Inicio
-          </Link>
-        </section>
-      </div>
+      </section>
     );
   }
 
@@ -313,16 +303,6 @@ export function EventDetailView({ eventId }: { eventId: string }) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <Link
-          href={basePath}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted transition hover:text-text"
-        >
-          <span aria-hidden="true">←</span>
-          Inicio
-        </Link>
-      </div>
-
       {/* Encabezado del evento */}
       <section
         className={`rounded-2xl border p-4 ${
@@ -716,7 +696,7 @@ export function EventDetailView({ eventId }: { eventId: string }) {
         <section className="rounded-2xl border border-border bg-surface p-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-              Juegos
+              Torneos
             </p>
             <Link
               href={`${basePath}/juegos?eventId=${event.id}`}

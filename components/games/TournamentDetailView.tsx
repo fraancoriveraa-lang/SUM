@@ -388,27 +388,17 @@ export function TournamentDetailView({
 
   if (!tournament) {
     return (
-      <div className="space-y-4 pb-8">
+      <section className="rounded-2xl border border-border bg-surface p-6 text-center">
+        <p className="text-sm font-medium text-text">
+          No se encontró este torneo.
+        </p>
         <Link
           href={gamesPath}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted transition hover:text-text"
+          className="mt-4 inline-flex rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50"
         >
-          <span aria-hidden="true">←</span>
-          Juegos
+          Ir a Torneos
         </Link>
-
-        <section className="rounded-2xl border border-border bg-surface p-6 text-center">
-          <p className="text-sm font-medium text-text">
-            No se encontró este torneo.
-          </p>
-          <Link
-            href={gamesPath}
-            className="mt-4 inline-flex rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-text"
-          >
-            ← Juegos
-          </Link>
-        </section>
-      </div>
+      </section>
     );
   }
 
@@ -1560,16 +1550,6 @@ export function TournamentDetailView({
 
   return (
     <div className="space-y-4 pb-8">
-      <div>
-        <Link
-          href={gamesPath}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted transition hover:text-text"
-        >
-          <span aria-hidden="true">←</span>
-          Juegos
-        </Link>
-      </div>
-
       {/* Header del torneo */}
       <section className="rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-start justify-between gap-2">

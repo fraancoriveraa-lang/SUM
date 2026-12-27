@@ -9,12 +9,52 @@ export const supabase =
     : null;
 
 let pendingSession: Promise<Session> | null = null;
+let oauthExchangeInProgress = false;
 
-export function getAuthCallbackUrl(): string {
-  if (typeof window === 'undefined') {
-    return '/auth/callback';
+export function sanitizeNextPath(
+  nextPath: string | null | undefined
+): string | null {
+  if (typeof nextPath !== 'string') return null;
+  const trimmed = nextPath.trim();
+  if (
+    !trimmed ||
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('/\\') ||
+    /[\r\n]/.test(trimmed)
+  ) {
+    return null;
   }
-  return `${window.location.origin}/auth/callback`;
+  return trimmed;
+}
+
+export function getAuthCallbackUrl(nextPath?: string): string {
+  const safeNext = sanitizeNextPath(nextPath);
+  const base =
+    typeof window === 'undefined'
+      ? '/auth/callback'
+      : `${window.location.origin}/auth/callback`;
+  if (!safeNext) return base;
+  return `${base}?next=${encodeURIComponent(safeNext)}`;
+}
+
+export function isOAuthExchangeInProgress(): boolean {
+  return oauthExchangeInProgress;
+}
+
+export async function exchangeOAuthCodeForSession(code: string): Promise<void> {
+  if (!supabase) {
+    throw new Error('Falta configurar Supabase.');
+  }
+  oauthExchangeInProgress = true;
+  try {
+    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error) {
+      throw error;
+    }
+  } finally {
+    oauthExchangeInProgress = false;
+  }
 }
 
 export function hasPendingOAuthParams(): boolean {
@@ -57,7 +97,7 @@ export function isAnonymousUser(user: User | null | undefined): boolean {
 export function isIdentityAlreadyExistsError(err: unknown): boolean {
   if (!err) return false;
   if (typeof err === 'string') {
-    return /identity_already_exists|already\s+(linked|exists|registered)/i.test(
+    return /identity_already_exists|already\s+(linked|exists|registered|associated|in\s+use)/i.test(
       err
     );
   }
@@ -74,7 +114,7 @@ export function isIdentityAlreadyExistsError(err: unknown): boolean {
       return true;
     }
     if (typeof record.message === 'string') {
-      return /identity_already_exists|identity.*already|already\s+(linked|exists|registered)/i.test(
+      return /identity_already_exists|identity.*already|already\s+(linked|exists|registered|associated|in\s+use)/i.test(
         record.message
       );
     }
@@ -100,8 +140,8 @@ export async function ensureAnonymousSession(): Promise<Session> {
     return existing.session;
   }
 
-  // No crear una sesión anónima nueva si hay un retorno OAuth en curso
-  if (hasPendingOAuthParams()) {
+  // No crear una sesión anónima nueva si hay un retorno OAuth o exchangeCodeForSession en curso
+  if (oauthExchangeInProgress || hasPendingOAuthParams()) {
     throw new Error(
       'Hay un inicio de sesión con Google en curso. Esperá un momento y volvé a intentar.'
     );
@@ -127,7 +167,7 @@ export async function ensureAnonymousSession(): Promise<Session> {
   return pendingSession;
 }
 
-export async function signInWithGoogle(): Promise<void> {
+export async function signInWithGoogle(nextPath?: string): Promise<void> {
   if (!supabase) {
     throw new Error('Falta configurar Supabase en .env.local.');
   }
@@ -135,7 +175,7 @@ export async function signInWithGoogle(): Promise<void> {
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: getAuthCallbackUrl(),
+      redirectTo: getAuthCallbackUrl(nextPath),
     },
   });
 
@@ -144,7 +184,7 @@ export async function signInWithGoogle(): Promise<void> {
   }
 }
 
-export async function linkWithGoogle(): Promise<void> {
+export async function linkWithGoogle(nextPath?: string): Promise<void> {
   if (!supabase) {
     throw new Error('Falta configurar Supabase en .env.local.');
   }
@@ -156,7 +196,7 @@ export async function linkWithGoogle(): Promise<void> {
 
   const user = data.session?.user;
   if (!user) {
-    await signInWithGoogle();
+    await signInWithGoogle(nextPath);
     return;
   }
 
@@ -167,7 +207,7 @@ export async function linkWithGoogle(): Promise<void> {
   const { error } = await supabase.auth.linkIdentity({
     provider: 'google',
     options: {
-      redirectTo: getAuthCallbackUrl(),
+      redirectTo: getAuthCallbackUrl(nextPath),
     },
   });
 

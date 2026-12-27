@@ -450,7 +450,7 @@ export default function GroupHomePage() {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-            Juegos
+            Torneos
           </p>
 
           {topTournament ? (
@@ -584,7 +584,7 @@ export default function GroupHomePage() {
     >
       <div className="min-w-0">
         <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-          Juegos
+          Torneos
         </p>
         {topTournament ? (
           <>

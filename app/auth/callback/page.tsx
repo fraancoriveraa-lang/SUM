@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import {
+  exchangeOAuthCodeForSession,
   isIdentityAlreadyExistsError,
+  sanitizeNextPath,
   supabase,
 } from '../../../lib/supabase';
 import { getErrorMessage } from '../../../lib/utils';
@@ -13,6 +15,7 @@ function AuthCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
+  const nextPath = sanitizeNextPath(searchParams.get('next')) ?? '/';
 
   useEffect(() => {
     let cancelled = false;
@@ -63,15 +66,11 @@ function AuthCallbackContent() {
 
         const code = searchParams.get('code');
         if (!sessionData.session && code) {
-          const { error: exchangeError } =
-            await supabase.auth.exchangeCodeForSession(code);
-          if (exchangeError) {
-            throw exchangeError;
-          }
+          await exchangeOAuthCodeForSession(code);
         }
 
         if (!cancelled) {
-          router.replace('/');
+          router.replace(nextPath);
         }
       } catch (err) {
         if (cancelled) return;
@@ -90,7 +89,7 @@ function AuthCallbackContent() {
     return () => {
       cancelled = true;
     };
-  }, [router, searchParams]);
+  }, [router, searchParams, nextPath]);
 
   return (
     <div className="min-h-dvh text-text">

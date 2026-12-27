@@ -1065,6 +1065,16 @@ export function GroupShell({ children }: { children: ReactNode }) {
   }, [router]);
 
   const basePath = `/g/${groupId}`;
+  const normalizedPathname =
+    pathname.endsWith('/') && pathname.length > 1
+      ? pathname.slice(0, -1)
+      : pathname;
+  const backNav =
+    !groupId || notFoundError || normalizedPathname === basePath
+      ? { href: '/', label: 'Mis grupos' }
+      : normalizedPathname.startsWith(`${basePath}/juegos/torneos/`)
+        ? { href: `${basePath}/juegos`, label: 'Torneos' }
+        : { href: basePath, label: 'Inicio' };
   const isHomeActive =
     pathname === basePath ||
     pathname === `${basePath}/` ||
@@ -1166,11 +1176,11 @@ export function GroupShell({ children }: { children: ReactNode }) {
       >
         <div className="mb-4">
           <Link
-            href="/"
+            href={backNav.href}
             className="inline-flex items-center gap-1.5 text-sm text-text-muted transition hover:text-text"
           >
             <span aria-hidden="true">←</span>
-            Mis grupos
+            {backNav.label}
           </Link>
         </div>
 

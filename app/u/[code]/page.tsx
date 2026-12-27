@@ -1,12 +1,18 @@
 'use client';
 
+import type { User } from '@supabase/supabase-js';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MemberAvatar } from '../../../components/ui/MemberAvatar';
 import { formatMoney, formatShortDate } from '../../../lib/money';
-import { ensureAnonymousSession, supabase } from '../../../lib/supabase';
-import { getErrorMessage } from '../../../lib/utils';
+import {
+  ensureAnonymousSession,
+  isAnonymousUser,
+  signInWithGoogle,
+  supabase,
+} from '../../../lib/supabase';
+import { copyText, getErrorMessage } from '../../../lib/utils';
 
 type PreviewMember = {
   id: string;
@@ -61,6 +67,11 @@ function InviteContent() {
   const normalizedCode =
     typeof params.code === 'string' ? params.code.trim().toUpperCase() : '';
 
+  const [sessionUser, setSessionUser] = useState<User | null>(null);
+  const [inAppBrowser, setInAppBrowser] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [copiedInviteLink, setCopiedInviteLink] = useState(false);
+
   const [preview, setPreview] = useState<GroupPreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [redirecting, setRedirecting] = useState(false);
@@ -76,6 +87,12 @@ function InviteContent() {
   const [joiningNew, setJoiningNew] = useState(false);
 
   useEffect(() => {
+    if (typeof navigator !== 'undefined') {
+      setInAppBrowser(/WhatsApp|Instagram|FBAN|FBAV/i.test(navigator.userAgent));
+    }
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
 
     async function init() {
@@ -87,8 +104,9 @@ function InviteContent() {
 
       try {
         setError(null);
-        await ensureAnonymousSession();
+        const session = await ensureAnonymousSession();
         if (cancelled || !supabase) return;
+        setSessionUser(session.user);
 
         const { data, error: rpcError } = await supabase.rpc(
           'get_group_preview_by_invite',
@@ -219,8 +237,29 @@ function InviteContent() {
     }
   }
 
-  const isBusy = claimingSeatId !== null || joiningNew;
+  const isAnonSession = isAnonymousUser(sessionUser);
+  const isBusy = claimingSeatId !== null || joiningNew || googleBusy;
   const shouldShowNewForm = unclaimedSeats.length === 0 || showNewMemberForm;
+
+  async function handleGoogleSignInFromInvite() {
+    try {
+      setGoogleBusy(true);
+      setError(null);
+      await signInWithGoogle(`/u/${normalizedCode}`);
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo iniciar sesión con Google.'));
+      setGoogleBusy(false);
+    }
+  }
+
+  async function handleCopyInviteLink() {
+    if (typeof window === 'undefined') return;
+    const ok = await copyText(window.location.href);
+    if (ok) {
+      setCopiedInviteLink(true);
+      setTimeout(() => setCopiedInviteLink(false), 2000);
+    }
+  }
 
   return (
     <div className="min-h-dvh text-text">
@@ -280,6 +319,43 @@ function InviteContent() {
                 {error}
               </div>
             )}
+
+            {sessionUser && !isAnonSession ? (
+              <p className="mb-4 truncate text-xs text-text-muted">
+                Entrando como{' '}
+                <span className="font-medium text-text">
+                  {sessionUser.email || 'tu cuenta de Google'}
+                </span>
+              </p>
+            ) : isAnonSession ? (
+              inAppBrowser ? (
+                <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-xs">
+                  <p className="text-text-muted">
+                    Para usar tu cuenta de Google, abrí este link en Chrome o
+                    Safari.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyInviteLink}
+                    className="shrink-0 rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 font-medium text-text transition hover:border-text-muted/50"
+                  >
+                    {copiedInviteLink ? 'Copiado' : 'Copiar link'}
+                  </button>
+                </div>
+              ) : (
+                <div className="mb-4 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-text-muted">¿Ya tenés cuenta?</span>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleGoogleSignInFromInvite}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-text transition hover:border-text-muted/50 hover:bg-surface-elevated disabled:opacity-50"
+                  >
+                    {googleBusy ? 'Conectando...' : 'Entrar con Google'}
+                  </button>
+                </div>
+              )
+            ) : null}
 
             {unclaimedSeats.length > 0 && (
               <section className="mb-5 rounded-2xl border border-accent/40 bg-surface p-4">

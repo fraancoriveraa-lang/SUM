@@ -28,7 +28,7 @@ export default function GroupGamesPage() {
     <Suspense
       fallback={
         <p className="rounded-2xl border border-border bg-surface/60 px-4 py-8 text-center text-sm text-text-muted">
-          Cargando juegos...
+          Cargando torneos...
         </p>
       }
     >

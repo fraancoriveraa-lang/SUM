@@ -291,7 +291,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
         supabase
           .from('tournaments')
           .select(
-            'id, group_id, event_id, name, game_name, game_key, mode, entry_type, status, seeding, bracket_size, total_rounds, entrants, champion_entrant_id, played_at, note, created_by_user_id, created_by_name, created_at, updated_at'
+            'id, group_id, event_id, name, game_name, game_key, mode, entry_type, status, seeding, bracket_style, has_third_place, grand_final_reset, bracket_size, total_rounds, entrants, champion_entrant_id, played_at, note, created_by_member_id, created_by_user_id, created_by_name, created_at, updated_at'
           )
           .eq('group_id', id)
           .order('played_at', { ascending: false })
@@ -452,16 +452,70 @@ export function GroupShell({ children }: { children: ReactNode }) {
       setGameMatches((gameMatchesRes.data ?? []) as GameMatch[]);
     }
 
+    let loadedTournaments: Tournament[] = [];
+    let isTournamentsMissing = false;
+
     if (tournamentsRes.error) {
-      if (isMissingSchemaError(tournamentsRes.error, 'tournaments')) {
-        setTournamentsUnavailable(true);
-        setTournaments([]);
-        setTournamentMatches([]);
+      if (
+        isMissingSchemaError(tournamentsRes.error, 'created_by_member_id') ||
+        isMissingSchemaError(tournamentsRes.error, 'bracket_style') ||
+        isMissingSchemaError(tournamentsRes.error, 'has_third_place') ||
+        isMissingSchemaError(tournamentsRes.error, 'grand_final_reset')
+      ) {
+        const fallbackTournamentsRes = await supabase
+          .from('tournaments')
+          .select(
+            'id, group_id, event_id, name, game_name, game_key, mode, entry_type, status, seeding, bracket_size, total_rounds, entrants, champion_entrant_id, played_at, note, created_by_user_id, created_by_name, created_at, updated_at'
+          )
+          .eq('group_id', id)
+          .order('played_at', { ascending: false })
+          .order('created_at', { ascending: false });
+
+        if (fallbackTournamentsRes.error) {
+          if (isMissingSchemaError(fallbackTournamentsRes.error, 'tournaments')) {
+            isTournamentsMissing = true;
+          } else {
+            throw fallbackTournamentsRes.error;
+          }
+        } else {
+          loadedTournaments = (
+            (fallbackTournamentsRes.data ?? []) as Omit<
+              Tournament,
+              | 'created_by_member_id'
+              | 'bracket_style'
+              | 'has_third_place'
+              | 'grand_final_reset'
+            >[]
+          ).map((t) => ({
+            ...t,
+            created_by_member_id: null,
+            bracket_style: 'single',
+            has_third_place: false,
+            grand_final_reset: true,
+          }));
+        }
+      } else if (isMissingSchemaError(tournamentsRes.error, 'tournaments')) {
+        isTournamentsMissing = true;
       } else {
         throw tournamentsRes.error;
       }
     } else {
-      const loadedTournaments = (tournamentsRes.data ?? []) as Tournament[];
+      loadedTournaments = ((tournamentsRes.data ?? []) as Tournament[]).map(
+        (t) => ({
+          ...t,
+          created_by_member_id: t.created_by_member_id ?? null,
+          bracket_style: t.bracket_style ?? 'single',
+          has_third_place: Boolean(t.has_third_place),
+          grand_final_reset: t.grand_final_reset ?? true,
+        })
+      );
+    }
+
+    if (isTournamentsMissing) {
+      setTournamentsUnavailable(true);
+      setTournaments([]);
+      setTournamentMatches([]);
+    } else {
       setTournamentsUnavailable(false);
       setTournaments(loadedTournaments);
 
@@ -473,20 +527,63 @@ export function GroupShell({ children }: { children: ReactNode }) {
         const { data: tmData, error: tmError } = await supabase
           .from('tournament_matches')
           .select(
-            'id, tournament_id, group_id, round, match_index, entrant_a_id, entrant_b_id, score_a, score_b, winner_entrant_id, is_bye, status, updated_at'
+            'id, tournament_id, group_id, bracket_side, round, match_index, entrant_a_id, entrant_b_id, slot_a_is_bye, slot_b_is_bye, score_a, score_b, winner_entrant_id, is_bye, status, updated_at'
           )
           .in('tournament_id', bracketIds)
           .order('round', { ascending: true })
           .order('match_index', { ascending: true });
 
         if (tmError) {
-          if (isMissingSchemaError(tmError, 'tournament_matches')) {
+          if (
+            isMissingSchemaError(tmError, 'bracket_side') ||
+            isMissingSchemaError(tmError, 'slot_a_is_bye') ||
+            isMissingSchemaError(tmError, 'slot_b_is_bye')
+          ) {
+            const { data: fallbackTmData, error: fallbackTmError } =
+              await supabase
+                .from('tournament_matches')
+                .select(
+                  'id, tournament_id, group_id, round, match_index, entrant_a_id, entrant_b_id, score_a, score_b, winner_entrant_id, is_bye, status, updated_at'
+                )
+                .in('tournament_id', bracketIds)
+                .order('round', { ascending: true })
+                .order('match_index', { ascending: true });
+
+            if (fallbackTmError) {
+              if (isMissingSchemaError(fallbackTmError, 'tournament_matches')) {
+                setTournamentMatches([]);
+              } else {
+                throw fallbackTmError;
+              }
+            } else {
+              setTournamentMatches(
+                (
+                  (fallbackTmData ?? []) as Omit<
+                    TournamentMatch,
+                    'bracket_side' | 'slot_a_is_bye' | 'slot_b_is_bye'
+                  >[]
+                ).map((m) => ({
+                  ...m,
+                  bracket_side: 'winners',
+                  slot_a_is_bye: m.is_bye && m.entrant_a_id === null,
+                  slot_b_is_bye: m.is_bye && m.entrant_b_id === null,
+                }))
+              );
+            }
+          } else if (isMissingSchemaError(tmError, 'tournament_matches')) {
             setTournamentMatches([]);
           } else {
             throw tmError;
           }
         } else {
-          setTournamentMatches((tmData ?? []) as TournamentMatch[]);
+          setTournamentMatches(
+            ((tmData ?? []) as TournamentMatch[]).map((m) => ({
+              ...m,
+              bracket_side: m.bracket_side ?? 'winners',
+              slot_a_is_bye: Boolean(m.slot_a_is_bye),
+              slot_b_is_bye: Boolean(m.slot_b_is_bye),
+            }))
+          );
         }
       } else {
         setTournamentMatches([]);
@@ -681,10 +778,17 @@ export function GroupShell({ children }: { children: ReactNode }) {
   }, []);
 
   const handleTournamentUpdated = useCallback((updated: Tournament) => {
+    const normalized: Tournament = {
+      ...updated,
+      created_by_member_id: updated.created_by_member_id ?? null,
+      bracket_style: updated.bracket_style ?? 'single',
+      has_third_place: Boolean(updated.has_third_place),
+      grand_final_reset: updated.grand_final_reset ?? true,
+    };
     setTournamentsUnavailable(false);
     setTournaments((prev) => [
-      updated,
-      ...prev.filter((t) => t.id !== updated.id),
+      normalized,
+      ...prev.filter((t) => t.id !== normalized.id),
     ]);
   }, []);
 

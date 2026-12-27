@@ -6,6 +6,7 @@ import type {
   Member,
   Tournament,
   TournamentEntrant,
+  TournamentMatch,
 } from './types';
 
 export type GameCatalogEntry = {
@@ -15,6 +16,7 @@ export type GameCatalogEntry = {
 };
 
 export type TitleRankingRow = {
+  rank: number;
   identityKey: string;
   memberId: string | null;
   displayName: string;
@@ -24,6 +26,7 @@ export type TitleRankingRow = {
 };
 
 export type GameRankingRow = {
+  rank: number;
   identityKey: string;
   memberId: string | null;
   displayName: string;
@@ -36,6 +39,56 @@ export type GameRankingRow = {
   winRate: number;
   winStreak: number;
 };
+
+export type TournamentPodium = {
+  firstId: string | null;
+  secondId: string | null;
+  thirdId: string | null;
+};
+
+/**
+ * Standard competition ranking ("1, 1, 3"):
+ * Si un ítem empata con el anterior hereda su puesto; si no, toma índice + 1.
+ */
+export function assignCompetitionRanks<T>(
+  items: T[],
+  isTied: (prev: T, curr: T) => boolean
+): (T & { rank: number })[] {
+  let currentRank = 1;
+  return items.map((item, idx) => {
+    if (idx > 0 && !isTied(items[idx - 1], item)) {
+      currentRank = idx + 1;
+    }
+    return { ...item, rank: currentRank };
+  });
+}
+
+/**
+ * Valida propiedad exclusiva del creador del torneo (misma regla que en Postgres;
+ * NO incluye al admin del grupo).
+ */
+export function isTournamentCreator(
+  tournament: Tournament,
+  mySeat: Member | null,
+  userId: string | null
+): boolean {
+  if (!userId || !mySeat || mySeat.status !== 'active') return false;
+  if (tournament.created_by_member_id !== null) {
+    return tournament.created_by_member_id === mySeat.id;
+  }
+  return tournament.created_by_user_id === userId;
+}
+
+/**
+ * Parsea un marcador estrictamente numérico (entero o decimal con "." o ",").
+ * Rechaza textos como "2-1", "W/O" o vacíos devolviendo null.
+ */
+export function parseStrictNumericScore(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^-?\d+([.,]\d+)?$/.test(trimmed)) return null;
+  const num = Number(trimmed.replace(',', '.'));
+  return Number.isFinite(num) ? num : null;
+}
 
 export type GameRankingResult = {
   rows: GameRankingRow[];
@@ -254,7 +307,7 @@ export function calculateGameRanking(
     }
   }
 
-  const rows: GameRankingRow[] = Array.from(map.values())
+  const sorted = Array.from(map.values())
     .map((entry) => ({
       identityKey: entry.identityKey,
       memberId: entry.memberId,
@@ -275,6 +328,11 @@ export function calculateGameRanking(
       if (b.played !== a.played) return b.played - a.played;
       return a.displayName.localeCompare(b.displayName);
     });
+
+  const rows: GameRankingRow[] = assignCompetitionRanks(
+    sorted,
+    (prev, curr) => prev.wins === curr.wins && prev.winRate === curr.winRate
+  );
 
   return {
     rows,
@@ -297,6 +355,107 @@ export function getRoundLabel(round: number, totalRounds: number): string {
   if (fromEnd === 2) return 'Cuartos';
   if (fromEnd === 3) return 'Octavos';
   return `Ronda ${round}`;
+}
+
+export function getLosersRoundLabel(
+  round: number,
+  totalLosersRounds: number
+): string {
+  if (round === totalLosersRounds) return 'Final Perdedores';
+  if (round === totalLosersRounds - 1 && totalLosersRounds >= 2) {
+    return 'Semis Perdedores';
+  }
+  return `Perdedores R${round}`;
+}
+
+export function getTournamentMatchLabel(
+  match: TournamentMatch,
+  totalWinnersRounds: number,
+  totalLosersRounds: number,
+  isDoubleElimination: boolean
+): string {
+  if (match.bracket_side === 'third_place') return '3° puesto';
+  if (match.bracket_side === 'grand_final') return 'Gran Final';
+  if (match.bracket_side === 'grand_final_reset') return 'Gran Final (reset)';
+  if (match.bracket_side === 'losers') {
+    return getLosersRoundLabel(match.round, totalLosersRounds);
+  }
+  if (isDoubleElimination && match.round === totalWinnersRounds) {
+    return 'Final Ganadores';
+  }
+  return getRoundLabel(match.round, totalWinnersRounds);
+}
+
+export function getTournamentPodium(
+  tournament: Tournament,
+  matches: TournamentMatch[]
+): TournamentPodium {
+  const firstId =
+    tournament.status === 'completed' ? tournament.champion_entrant_id : null;
+
+  if (tournament.mode === 'quick') {
+    return { firstId, secondId: null, thirdId: null };
+  }
+
+  const totalWinnersRounds = tournament.total_rounds ?? 1;
+
+  if (tournament.bracket_style === 'double') {
+    const resetMatch = matches.find(
+      (m) => m.bracket_side === 'grand_final_reset' && m.status === 'completed'
+    );
+    const grandFinal = matches.find(
+      (m) => m.bracket_side === 'grand_final' && m.status === 'completed'
+    );
+    const decidingFinal = resetMatch ?? (firstId ? grandFinal : undefined);
+    let secondId: string | null = null;
+    if (decidingFinal && decidingFinal.winner_entrant_id) {
+      secondId =
+        decidingFinal.winner_entrant_id === decidingFinal.entrant_a_id
+          ? decidingFinal.entrant_b_id
+          : decidingFinal.entrant_a_id;
+    }
+
+    const totalLosersRounds = Math.max(0, 2 * (totalWinnersRounds - 1));
+    const losersFinal = matches.find(
+      (m) =>
+        m.bracket_side === 'losers' &&
+        m.round === totalLosersRounds &&
+        m.status === 'completed'
+    );
+    let thirdId: string | null = null;
+    if (losersFinal && losersFinal.winner_entrant_id) {
+      thirdId =
+        losersFinal.winner_entrant_id === losersFinal.entrant_a_id
+          ? losersFinal.entrant_b_id
+          : losersFinal.entrant_a_id;
+    }
+
+    return { firstId, secondId, thirdId };
+  }
+
+  // Eliminación simple
+  const finalMatch = matches.find(
+    (m) =>
+      m.bracket_side === 'winners' &&
+      m.round === totalWinnersRounds &&
+      m.status === 'completed'
+  );
+  let secondId: string | null = null;
+  if (finalMatch && finalMatch.winner_entrant_id) {
+    secondId =
+      finalMatch.winner_entrant_id === finalMatch.entrant_a_id
+        ? finalMatch.entrant_b_id
+        : finalMatch.entrant_a_id;
+  }
+
+  const thirdPlaceMatch = tournament.has_third_place
+    ? matches.find(
+        (m) => m.bracket_side === 'third_place' && m.status === 'completed'
+      )
+    : undefined;
+  const thirdId = thirdPlaceMatch?.winner_entrant_id ?? null;
+
+  return { firstId, secondId, thirdId };
 }
 
 export function formatEntrantName(
@@ -388,7 +547,7 @@ export function calculateTitleRanking(
     return (t.game_key || normalizeGameKey(t.game_name)) === filterGameKey;
   });
 
-  const map = new Map<string, TitleRankingRow>();
+  const map = new Map<string, Omit<TitleRankingRow, 'rank'>>();
 
   for (const t of completed) {
     const champ = t.entrants.find((e) => e.id === t.champion_entrant_id);
@@ -418,7 +577,9 @@ export function calculateTitleRanking(
     }
   }
 
-  return Array.from(map.values()).sort(
+  const sorted = Array.from(map.values()).sort(
     (a, b) => b.titles - a.titles || a.displayName.localeCompare(b.displayName)
   );
+
+  return assignCompetitionRanks(sorted, (prev, curr) => prev.titles === curr.titles);
 }

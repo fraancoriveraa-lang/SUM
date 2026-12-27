@@ -223,19 +223,18 @@ export function GamesModule({
       if (titleRanking.length === 0) return;
       lines = [
         `Títulos · ${selectedGameName} (${group.name})`,
-        ...titleRanking.slice(0, 15).map((row, idx) => {
-          const suffix = row.titles === 1 ? 'título' : 'títulos';
-          return `${idx + 1}. ${row.displayName}: ${row.titles} ${suffix}`;
-        }),
+        ...titleRanking
+          .slice(0, 15)
+          .map((row) => `${row.rank}° ${row.displayName} — ${row.titles}`),
         link,
       ];
     } else {
       if (matchRanking.rows.length === 0) return;
       lines = [
         `Partidas · ${selectedGameName} (${group.name})`,
-        ...matchRanking.rows.slice(0, 15).map((row, idx) => {
+        ...matchRanking.rows.slice(0, 15).map((row) => {
           const streak = row.winStreak >= 2 ? ` (×${row.winStreak})` : '';
-          return `${idx + 1}. ${row.displayName}: ${row.wins}G / ${row.played}PJ (${row.winRate}%)${streak}`;
+          return `${row.rank}° ${row.displayName} — ${row.wins}G / ${row.played}PJ (${row.winRate}%)${streak}`;
         }),
         link,
       ];
@@ -483,6 +482,9 @@ export function GamesModule({
                       : t.entrants.length === 1
                         ? 'participante'
                         : 'participantes'}
+                    {t.mode === 'bracket' && t.bracket_style === 'double'
+                      ? ' · Doble'
+                      : ''}
                     {linkedEvent ? ` · ${linkedEvent.title}` : ''}
                   </p>
                 </Link>
@@ -538,7 +540,7 @@ export function GamesModule({
                   </div>
 
                   <ul className="divide-y divide-border/70">
-                    {titleRanking.map((row, idx) => (
+                    {titleRanking.map((row) => (
                       <li
                         key={row.identityKey}
                         className="flex items-center justify-between gap-2 px-3.5 py-2.5"
@@ -546,12 +548,12 @@ export function GamesModule({
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span
                             className={`w-4 shrink-0 text-center font-display text-xs font-bold tabular-nums ${
-                              idx === 0
+                              row.rank === 1
                                 ? 'text-accent-bright'
                                 : 'text-text-muted'
                             }`}
                           >
-                            {idx + 1}
+                            {row.rank}
                           </span>
                           <MemberAvatar
                             name={row.displayName}
@@ -610,7 +612,7 @@ export function GamesModule({
                 </div>
 
                 <ul className="divide-y divide-border/70">
-                  {matchRanking.rows.map((row, idx) => (
+                  {matchRanking.rows.map((row) => (
                     <li
                       key={row.identityKey}
                       className="flex items-center justify-between gap-2 px-3.5 py-2.5"
@@ -618,12 +620,12 @@ export function GamesModule({
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span
                           className={`w-4 shrink-0 text-center font-display text-xs font-bold tabular-nums ${
-                            idx === 0
+                            row.rank === 1
                               ? 'text-accent-bright'
                               : 'text-text-muted'
                           }`}
                         >
-                          {idx + 1}
+                          {row.rank}
                         </span>
                         <MemberAvatar
                           name={row.displayName}

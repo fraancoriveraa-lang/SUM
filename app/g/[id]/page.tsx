@@ -518,7 +518,7 @@ export default function GroupHomePage() {
             </Link>
           </div>
           <ul className="space-y-1.5">
-            {topTitles.map((row, idx) => (
+            {topTitles.map((row) => (
               <li
                 key={row.identityKey}
                 className="flex items-center justify-between gap-2 text-xs"
@@ -526,10 +526,10 @@ export default function GroupHomePage() {
                 <div className="flex min-w-0 items-center gap-2">
                   <span
                     className={`w-3.5 shrink-0 text-center font-display text-[11px] font-bold tabular-nums ${
-                      idx === 0 ? 'text-accent-bright' : 'text-text-muted'
+                      row.rank === 1 ? 'text-accent-bright' : 'text-text-muted'
                     }`}
                   >
-                    {idx + 1}
+                    {row.rank}
                   </span>
                   <MemberAvatar
                     name={row.displayName}

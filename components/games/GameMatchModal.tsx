@@ -1,6 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   getGameCatalog,
@@ -81,6 +88,9 @@ export function GameMatchModal({
   const isEditing = Boolean(initialMatch);
   const [mounted, setMounted] = useState(false);
   const gameInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLElement | null>(null);
+  const [initialSnapshot, setInitialSnapshot] = useState<string>('');
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
   const selectableMembers = useMemo(() => {
     const involvedIds = new Set<string>();
@@ -198,62 +208,75 @@ export function GameMatchModal({
     ];
 
     if (initialMatch) {
+      const initPlayedAt = initialMatch.played_at || getTodayLocalISO();
+      const initEventId = initialMatch.event_id ?? '';
+      const initNote = initialMatch.note ?? '';
+      let initSlotA = defaultSlotA;
+      let initSlotB = defaultSlotB;
+      let initWinner1v1: 'a' | 'b' | null = null;
+      let initTeams = defaultTeams;
+      let initFfaIds = selectableMembers.map((m) => m.id);
+      let initFfaGuests: string[] = [];
+      let initFfaScores: Record<string, string> = {};
+      let initFfaWinners: string[] = [];
+
       setGameName(initialMatch.game_name);
       setFormat(initialMatch.format);
       setOutcome(initialMatch.outcome);
-      setPlayedAt(initialMatch.played_at || getTodayLocalISO());
-      setEventId(initialMatch.event_id ?? '');
-      setNote(initialMatch.note ?? '');
+      setPlayedAt(initPlayedAt);
+      setEventId(initEventId);
+      setNote(initNote);
 
       if (initialMatch.format === '1v1' && initialMatch.sides.length >= 2) {
         const sA = initialMatch.sides[0];
         const sB = initialMatch.sides[1];
         const pA = sA.players[0];
         const pB = sB.players[0];
-        setSlotA({
+        initSlotA = {
           kind: pA?.member_id ? 'member' : 'guest',
           memberId: pA?.member_id ?? '',
           guestName: pA?.member_id ? '' : (pA?.display_name ?? ''),
           score: sA.score ?? '',
-        });
-        setSlotB({
+        };
+        initSlotB = {
           kind: pB?.member_id ? 'member' : 'guest',
           memberId: pB?.member_id ?? '',
           guestName: pB?.member_id ? '' : (pB?.display_name ?? ''),
           score: sB.score ?? '',
-        });
-        setWinner1v1(
+        };
+        initWinner1v1 =
           initialMatch.outcome === 'draw'
             ? null
             : sA.is_winner
               ? 'a'
               : sB.is_winner
                 ? 'b'
-                : null
-        );
+                : null;
+        setSlotA(initSlotA);
+        setSlotB(initSlotB);
+        setWinner1v1(initWinner1v1);
         setTeams(defaultTeams);
-        setFfaSelectedMemberIds(selectableMembers.map((m) => m.id));
+        setFfaSelectedMemberIds(initFfaIds);
         setFfaGuests([]);
         setFfaScores({});
         setFfaWinnerKeys([]);
       } else if (initialMatch.format === 'teams') {
-        setTeams(
-          initialMatch.sides.map((s, idx) => ({
-            key: `t-${idx + 1}`,
-            label: s.label ?? '',
-            score: s.score ?? '',
-            isWinner: initialMatch.outcome === 'win' && s.is_winner,
-            players: s.players.map((p) => ({
-              member_id: p.member_id,
-              display_name: p.display_name,
-            })),
-            guestInput: '',
-          }))
-        );
+        initTeams = initialMatch.sides.map((s, idx) => ({
+          key: `t-${idx + 1}`,
+          label: s.label ?? '',
+          score: s.score ?? '',
+          isWinner: initialMatch.outcome === 'win' && s.is_winner,
+          players: s.players.map((p) => ({
+            member_id: p.member_id,
+            display_name: p.display_name,
+          })),
+          guestInput: '',
+        }));
+        setTeams(initTeams);
         setSlotA(defaultSlotA);
         setSlotB(defaultSlotB);
         setWinner1v1(null);
-        setFfaSelectedMemberIds(selectableMembers.map((m) => m.id));
+        setFfaSelectedMemberIds(initFfaIds);
         setFfaGuests([]);
         setFfaScores({});
         setFfaWinnerKeys([]);
@@ -280,6 +303,10 @@ export function GameMatchModal({
           }
         }
 
+        initFfaIds = memIds;
+        initFfaGuests = guests;
+        initFfaScores = scores;
+        initFfaWinners = winners;
         setFfaSelectedMemberIds(memIds);
         setFfaGuests(guests);
         setFfaScores(scores);
@@ -289,28 +316,71 @@ export function GameMatchModal({
         setWinner1v1(null);
         setTeams(defaultTeams);
       }
+
+      setInitialSnapshot(
+        JSON.stringify({
+          gameName: initialMatch.game_name,
+          format: initialMatch.format,
+          outcome: initialMatch.outcome,
+          playedAt: initPlayedAt,
+          eventId: initEventId,
+          note: initNote,
+          slotA: initSlotA,
+          slotB: initSlotB,
+          winner1v1: initWinner1v1,
+          teams: initTeams,
+          ffaSelectedMemberIds: initFfaIds,
+          ffaGuests: initFfaGuests,
+          ffaGuestInput: '',
+          ffaScores: initFfaScores,
+          ffaWinnerKeys: initFfaWinners,
+        })
+      );
     } else {
       const validDefaultEvent =
         defaultEventId && orderedEvents.some((ev) => ev.id === defaultEventId)
           ? defaultEventId
           : '';
+      const today = getTodayLocalISO();
+      const defaultFfaIds = selectableMembers.map((m) => m.id);
       setGameName('');
       setFormat('1v1');
       setOutcome('win');
-      setPlayedAt(getTodayLocalISO());
+      setPlayedAt(today);
       setEventId(validDefaultEvent);
       setNote('');
       setSlotA(defaultSlotA);
       setSlotB(defaultSlotB);
       setWinner1v1(null);
       setTeams(defaultTeams);
-      setFfaSelectedMemberIds(selectableMembers.map((m) => m.id));
+      setFfaSelectedMemberIds(defaultFfaIds);
       setFfaGuests([]);
       setFfaScores({});
       setFfaWinnerKeys([]);
+
+      setInitialSnapshot(
+        JSON.stringify({
+          gameName: '',
+          format: '1v1',
+          outcome: 'win',
+          playedAt: today,
+          eventId: validDefaultEvent,
+          note: '',
+          slotA: defaultSlotA,
+          slotB: defaultSlotB,
+          winner1v1: null,
+          teams: defaultTeams,
+          ffaSelectedMemberIds: defaultFfaIds,
+          ffaGuests: [],
+          ffaGuestInput: '',
+          ffaScores: {},
+          ffaWinnerKeys: [],
+        })
+      );
     }
 
     setFfaGuestInput('');
+    setConfirmDiscardOpen(false);
     setError(null);
 
     const raf = requestAnimationFrame(() => {
@@ -319,16 +389,71 @@ export function GameMatchModal({
     return () => cancelAnimationFrame(raf);
   }, [open, initialMatch, defaultEventId, orderedEvents, selectableMembers]);
 
+  const currentSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        gameName,
+        format,
+        outcome,
+        playedAt,
+        eventId,
+        note,
+        slotA,
+        slotB,
+        winner1v1,
+        teams,
+        ffaSelectedMemberIds,
+        ffaGuests,
+        ffaGuestInput,
+        ffaScores,
+        ffaWinnerKeys,
+      }),
+    [
+      gameName,
+      format,
+      outcome,
+      playedAt,
+      eventId,
+      note,
+      slotA,
+      slotB,
+      winner1v1,
+      teams,
+      ffaSelectedMemberIds,
+      ffaGuests,
+      ffaGuestInput,
+      ffaScores,
+      ffaWinnerKeys,
+    ]
+  );
+
+  const isDirty =
+    initialSnapshot !== '' && currentSnapshot !== initialSnapshot;
+
+  const requestClose = useCallback(() => {
+    if (submitting) return;
+    if (isDirty) {
+      setConfirmDiscardOpen(true);
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    onClose();
+  }, [submitting, isDirty, onClose]);
+
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !submitting) {
-        onClose();
+      if (e.key !== 'Escape' || submitting) return;
+      e.preventDefault();
+      if (confirmDiscardOpen) {
+        setConfirmDiscardOpen(false);
+      } else {
+        requestClose();
       }
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, submitting, onClose]);
+  }, [open, submitting, confirmDiscardOpen, requestClose]);
 
   const ffaEntries = useMemo<FfaEntry[]>(() => {
     const entries: FfaEntry[] = [];
@@ -688,12 +813,15 @@ export function GameMatchModal({
       aria-labelledby="game-match-modal-title"
       className="fixed inset-0 z-50 flex items-end justify-center bg-bg/80 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !submitting) {
-          onClose();
+        if (e.target === e.currentTarget) {
+          requestClose();
         }
       }}
     >
-      <section className="max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-border bg-surface p-5 shadow-2xl sm:rounded-2xl">
+      <section
+        ref={scrollContainerRef}
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-border bg-surface p-5 shadow-2xl sm:rounded-2xl"
+      >
         <div className="mb-4 flex items-center justify-between gap-2">
           <h2
             id="game-match-modal-title"
@@ -704,12 +832,39 @@ export function GameMatchModal({
           <button
             type="button"
             disabled={submitting}
-            onClick={onClose}
+            onClick={requestClose}
             className="text-xs font-medium text-text-muted transition hover:text-text disabled:opacity-50"
           >
             Cerrar
           </button>
         </div>
+
+        {confirmDiscardOpen && (
+          <div className="sticky top-0 z-10 mb-4 rounded-xl border border-danger/50 bg-surface-elevated p-3 shadow-lg">
+            <p className="text-xs font-semibold text-text">
+              ¿Descartar los cambios?
+            </p>
+            <div className="mt-2.5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscardOpen(false)}
+                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text transition hover:border-text-muted/50"
+              >
+                Seguir editando
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscardOpen(false);
+                  onClose();
+                }}
+                className="rounded-lg bg-danger px-3 py-1.5 text-xs font-semibold text-accent-text transition hover:brightness-105"
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-accent-bright">

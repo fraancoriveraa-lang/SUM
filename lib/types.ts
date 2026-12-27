@@ -196,6 +196,13 @@ export type TournamentMode = 'bracket' | 'quick';
 export type TournamentEntryType = 'solo' | 'team';
 export type TournamentStatus = 'active' | 'completed';
 export type TournamentSeeding = 'random' | 'manual';
+export type TournamentBracketStyle = 'single' | 'double';
+export type TournamentBracketSide =
+  | 'winners'
+  | 'losers'
+  | 'grand_final'
+  | 'grand_final_reset'
+  | 'third_place';
 export type TournamentMatchStatus = 'pending' | 'completed' | 'bye';
 
 export type TournamentEntrant = {
@@ -215,12 +222,16 @@ export type Tournament = {
   entry_type: TournamentEntryType;
   status: TournamentStatus;
   seeding: TournamentSeeding;
+  bracket_style: TournamentBracketStyle;
+  has_third_place: boolean;
+  grand_final_reset: boolean;
   bracket_size: number | null;
   total_rounds: number | null;
   entrants: TournamentEntrant[];
   champion_entrant_id: string | null;
   played_at: string;
   note: string | null;
+  created_by_member_id: string | null;
   created_by_user_id: string | null;
   created_by_name: string;
   created_at: string;
@@ -231,10 +242,13 @@ export type TournamentMatch = {
   id: string;
   tournament_id: string;
   group_id: string;
+  bracket_side: TournamentBracketSide;
   round: number;
   match_index: number;
   entrant_a_id: string | null;
   entrant_b_id: string | null;
+  slot_a_is_bye: boolean;
+  slot_b_is_bye: boolean;
   score_a: string | null;
   score_b: string | null;
   winner_entrant_id: string | null;

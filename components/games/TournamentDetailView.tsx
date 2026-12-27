@@ -12,13 +12,16 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  computeGroupStandings,
   computeLeagueStandings,
   computeSwissStandings,
   formatEntrantName,
   formatMatchSeriesTag,
+  getGroupLabel,
   getLosersRoundLabel,
   getMatchBestOf,
   getRoundLabel,
+  getTournamentActiveStatusLabel,
   getTournamentChampionName,
   getTournamentDefaultBestOf,
   getTournamentFormatLabel,
@@ -45,6 +48,7 @@ import { useGroupContext } from '../group/GroupContext';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { MemberAvatar } from '../ui/MemberAvatar';
 import { EditTournamentBracketModal } from './EditTournamentBracketModal';
+import { GroupsKnockoutSection } from './GroupsKnockoutSection';
 import { LeagueTournamentSection } from './LeagueTournamentSection';
 import { RankingTournamentSection } from './RankingTournamentSection';
 import { SwissTournamentSection } from './SwissTournamentSection';
@@ -189,9 +193,14 @@ export function TournamentDetailView({
 
   const isBracketLike =
     tournament?.mode === 'bracket' ||
-    (tournament?.mode === 'swiss' && tournament.current_stage === 'playoffs');
+    ((tournament?.mode === 'swiss' ||
+      tournament?.mode === 'groups_knockout') &&
+      tournament.current_stage === 'playoffs');
   const isDouble =
-    tournament?.mode === 'bracket' && tournament.bracket_style === 'double';
+    (tournament?.mode === 'bracket' ||
+      (tournament?.mode === 'groups_knockout' &&
+        tournament.current_stage === 'playoffs')) &&
+    tournament.bracket_style === 'double';
   const totalWinnersRounds = tournament?.total_rounds ?? 1;
   const totalLosersRounds = isDouble
     ? Math.max(0, 2 * (totalWinnersRounds - 1))
@@ -417,7 +426,9 @@ export function TournamentDetailView({
   const canEditBracketLayout =
     tournament.mode === 'bracket' ||
     (tournament.mode === 'swiss' &&
-      (tournament.current_stage === 'playoffs' || swissMaxRound <= 1));
+      (tournament.current_stage === 'playoffs' || swissMaxRound <= 1)) ||
+    (tournament.mode === 'groups_knockout' &&
+      tournament.current_stage === 'playoffs');
   const defaultSeriesBestOf = getTournamentDefaultBestOf(tournament);
 
   const championName = getTournamentChampionName(tournament, memberById);
@@ -442,7 +453,7 @@ export function TournamentDetailView({
       return match.bracket_side === 'third_place' && match.status === 'pending';
     }
     if (
-      match.bracket_side === 'swiss' &&
+      (match.bracket_side === 'swiss' || match.bracket_side === 'group') &&
       tournament.current_stage === 'playoffs'
     ) {
       return false;
@@ -453,7 +464,8 @@ export function TournamentDetailView({
   const reportingAllowsDraw = Boolean(
     reportingMatch &&
       (reportingMatch.bracket_side === 'league' ||
-        reportingMatch.bracket_side === 'swiss') &&
+        reportingMatch.bracket_side === 'swiss' ||
+        reportingMatch.bracket_side === 'group') &&
       tournament.format_settings?.allow_draws
   );
 
@@ -754,6 +766,47 @@ export function TournamentDetailView({
             ? `${row.wins}-${row.draws}-${row.losses}`
             : `${row.wins}-${row.losses}`;
           lines.push(`${row.rank}° ${row.label} (${rec})`);
+        }
+      }
+    } else if (tournament.mode === 'groups_knockout') {
+      if (championName) {
+        lines.push(`1° ${championName}`);
+        if (secondName) lines.push(`2° ${secondName}`);
+        if (thirdName) lines.push(`3° ${thirdName}`);
+      } else if (tournament.current_stage === 'playoffs') {
+        lines.push(
+          `Playoffs · Top ${tournament.bracket_size ?? tournament.format_settings?.playoff_size ?? ''}`
+        );
+        if (thirdName) lines.push(`3° ${thirdName}`);
+      } else {
+        const activeLabel = getTournamentActiveStatusLabel(tournament, matches);
+        lines.push(activeLabel);
+        const gc = tournament.format_settings?.group_count ?? 2;
+        if (gc <= 1) {
+          const table = computeGroupStandings(
+            tournament,
+            matches,
+            0,
+            memberById
+          );
+          for (const row of table.rows.slice(0, 5)) {
+            lines.push(`${row.rank}° ${row.label} — ${row.points} pts`);
+          }
+        } else {
+          for (let g = 0; g < Math.min(gc, 4); g++) {
+            const table = computeGroupStandings(
+              tournament,
+              matches,
+              g,
+              memberById
+            );
+            const leader = table.rows[0];
+            if (leader) {
+              lines.push(
+                `${getGroupLabel(g, gc)}: 1° ${leader.label} (${leader.points} pts)`
+              );
+            }
+          }
         }
       }
     } else if (tournament.mode === 'ranking') {
@@ -1570,6 +1623,18 @@ export function TournamentDetailView({
           onError={setError}
           renderPlayoffsBracket={renderBracketView}
         />
+      ) : tournament.mode === 'groups_knockout' ? (
+        <GroupsKnockoutSection
+          tournament={tournament}
+          matches={matches}
+          memberById={memberById}
+          entrantById={entrantById}
+          isCreator={isCreator}
+          onSelectMatch={openReportModal}
+          onReload={reload}
+          onError={setError}
+          renderPlayoffsBracket={renderBracketView}
+        />
       ) : tournament.mode === 'ranking' ? (
         <RankingTournamentSection
           tournament={tournament}
@@ -1608,7 +1673,8 @@ export function TournamentDetailView({
                     reportingMatch,
                     totalWinnersRounds,
                     totalLosersRounds,
-                    isDouble
+                    isDouble,
+                    tournament.format_settings?.group_count ?? 2
                   )}
                 </h3>
                 <button

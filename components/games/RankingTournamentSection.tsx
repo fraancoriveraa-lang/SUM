@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { formatEntrantName } from '../../lib/games';
+import { computeAutoRanking, formatEntrantName } from '../../lib/games';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
 import type {
   Member,
+  RankingSortDirection,
   Tournament,
   TournamentEntrant,
   TournamentStandingEntry,
@@ -28,7 +29,8 @@ type RankingTournamentSectionProps = {
 
 function buildInitialDraft(tournament: Tournament): RankingDraftRow[] {
   const source: TournamentStandingEntry[] =
-    tournament.standings && tournament.standings.length === tournament.entrants.length
+    tournament.standings &&
+    tournament.standings.length === tournament.entrants.length
       ? tournament.standings
       : tournament.entrants.map((ent, idx) => ({
           entrant_id: ent.id,
@@ -50,6 +52,12 @@ export function RankingTournamentSection({
   isCreator,
   onUpdated,
 }: RankingTournamentSectionProps) {
+  const showScoreCol = Boolean(tournament.format_settings?.show_score_label);
+  const initialSort: RankingSortDirection =
+    tournament.format_settings?.ranking_sort === 'asc' ? 'asc' : 'desc';
+
+  const [rankingSort, setRankingSort] =
+    useState<RankingSortDirection>(initialSort);
   const [rows, setRows] = useState<RankingDraftRow[]>(() =>
     buildInitialDraft(tournament)
   );
@@ -58,11 +66,29 @@ export function RankingTournamentSection({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const nextSort: RankingSortDirection =
+      tournament.format_settings?.ranking_sort === 'asc' ? 'asc' : 'desc';
+    setRankingSort(nextSort);
     setRows(buildInitialDraft(tournament));
     setError(null);
   }, [tournament]);
 
-  const computedRows = useMemo(() => {
+  // En modo auto-ranking (showScoreCol = true): calculamos puestos en vivo sin saltar el DOM al tipear
+  const autoRankedResult = useMemo(
+    () => computeAutoRanking(rows, rankingSort),
+    [rows, rankingSort]
+  );
+
+  const liveAutoRankById = useMemo(() => {
+    const map = new Map<string, number | null>();
+    for (const item of autoRankedResult) {
+      map.set(item.entrant_id, item.rank);
+    }
+    return map;
+  }, [autoRankedResult]);
+
+  // En modo manual (showScoreCol = false): usamos orden actual y botón '='
+  const manualComputedRows = useMemo(() => {
     let currentRank = 1;
     return rows.map((row, idx) => {
       if (idx === 0) {
@@ -72,20 +98,59 @@ export function RankingTournamentSection({
       }
       return {
         ...row,
-        rank: currentRank,
+        rank: currentRank as number | null,
       };
     });
   }, [rows]);
 
-  const firstPlaceCount = useMemo(
-    () => computedRows.filter((r) => r.rank === 1).length,
-    [computedRows]
+  const displayedRows = useMemo(() => {
+    if (!showScoreCol) return manualComputedRows;
+    return rows.map((row) => ({
+      ...row,
+      rank: liveAutoRankById.get(row.entrant_id) ?? null,
+    }));
+  }, [showScoreCol, manualComputedRows, rows, liveAutoRankById]);
+
+  const autoFirstPlaceCount = useMemo(
+    () => autoRankedResult.filter((r) => r.rank === 1).length,
+    [autoRankedResult]
   );
 
-  const showScoreCol = Boolean(tournament.format_settings?.show_score_label);
+  const manualFirstPlaceCount = useMemo(
+    () => manualComputedRows.filter((r) => r.rank === 1).length,
+    [manualComputedRows]
+  );
+
+  const firstPlaceCount = showScoreCol
+    ? autoFirstPlaceCount
+    : manualFirstPlaceCount;
+
   const scorePlaceholder =
-    tournament.format_settings?.score_label?.trim() || 'Nota';
+    tournament.format_settings?.score_label?.trim() || 'Puntaje';
   const canEdit = isCreator && tournament.status === 'active';
+
+  function reorderNow(direction: RankingSortDirection = rankingSort) {
+    setRows((prev) => {
+      const sorted = computeAutoRanking(prev, direction);
+      return sorted.map((item, idx) => ({
+        entrant_id: item.entrant_id,
+        score_text: item.score_text,
+        tiedWithPrev:
+          idx > 0 &&
+          item.rank !== null &&
+          sorted[idx - 1].rank !== null &&
+          item.rank === sorted[idx - 1].rank,
+      }));
+    });
+  }
+
+  function handleSortDirectionChange(nextDir: RankingSortDirection) {
+    if (nextDir === rankingSort) return;
+    setRankingSort(nextDir);
+    setSavedNotice(null);
+    setError(null);
+    reorderNow(nextDir);
+  }
 
   function moveRow(index: number, delta: -1 | 1) {
     const target = index + delta;
@@ -113,6 +178,7 @@ export function RankingTournamentSection({
 
   function updateScore(index: number, value: string) {
     setSavedNotice(null);
+    setError(null);
     setRows((prev) =>
       prev.map((r, i) => (i === index ? { ...r, score_text: value } : r))
     );
@@ -120,9 +186,57 @@ export function RankingTournamentSection({
 
   async function handleSave(finalize: boolean) {
     if (!supabase) return;
-    if (finalize && firstPlaceCount !== 1) {
-      setError('Definí un único 1° puesto (sin empate) antes de finalizar.');
-      return;
+
+    let payload: {
+      entrant_id: string;
+      rank: number;
+      score_text: string | null;
+    }[];
+
+    if (showScoreCol) {
+      const sorted = computeAutoRanking(rows, rankingSort);
+      const validFirstCount = sorted.filter((r) => r.rank === 1).length;
+
+      if (finalize) {
+        if (validFirstCount === 0) {
+          setError('Cargá al menos un puntaje numérico para definir el 1° puesto.');
+          return;
+        }
+        if (validFirstCount > 1) {
+          setError('Hay empate en el 1° puesto. Desempatá antes de finalizar.');
+          return;
+        }
+      }
+
+      // Reordenar visualmente y armar payload garantizando rank >= 1
+      setRows(
+        sorted.map((item, idx) => ({
+          entrant_id: item.entrant_id,
+          score_text: item.score_text,
+          tiedWithPrev:
+            idx > 0 &&
+            item.rank !== null &&
+            sorted[idx - 1].rank !== null &&
+            item.rank === sorted[idx - 1].rank,
+        }))
+      );
+
+      payload = sorted.map((r, idx) => ({
+        entrant_id: r.entrant_id,
+        rank: r.rank ?? idx + 1,
+        score_text: r.score_text.trim() || null,
+      }));
+    } else {
+      if (finalize && manualFirstPlaceCount !== 1) {
+        setError('Definí un único 1° puesto (sin empate) antes de finalizar.');
+        return;
+      }
+
+      payload = manualComputedRows.map((r, idx) => ({
+        entrant_id: r.entrant_id,
+        rank: r.rank ?? idx + 1,
+        score_text: r.score_text.trim() || null,
+      }));
     }
 
     try {
@@ -132,18 +246,13 @@ export function RankingTournamentSection({
 
       await ensureAnonymousSession();
 
-      const payload = computedRows.map((r) => ({
-        entrant_id: r.entrant_id,
-        rank: r.rank,
-        score_text: r.score_text.trim() || null,
-      }));
-
       const { data, error: rpcError } = await supabase.rpc(
         'save_ranking_standings',
         {
           p_tournament_id: tournament.id,
           p_standings: payload,
           p_finalize: finalize,
+          p_ranking_sort: showScoreCol ? rankingSort : null,
         }
       );
 
@@ -175,6 +284,52 @@ export function RankingTournamentSection({
         </div>
       )}
 
+      {/* Control de orden automático (solo creador, torneo activo, con puntaje) */}
+      {canEdit && showScoreCol && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="Criterio de orden"
+            className="inline-flex rounded-xl border border-border bg-surface p-0.5 text-[11px]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rankingSort === 'desc'}
+              onClick={() => handleSortDirectionChange('desc')}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                rankingSort === 'desc'
+                  ? 'bg-surface-elevated text-text'
+                  : 'text-text-muted hover:text-text'
+              }`}
+            >
+              Mayor gana
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rankingSort === 'asc'}
+              onClick={() => handleSortDirectionChange('asc')}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                rankingSort === 'asc'
+                  ? 'bg-surface-elevated text-text'
+                  : 'text-text-muted hover:text-text'
+              }`}
+            >
+              Menor gana
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => reorderNow()}
+            className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text transition hover:border-text-muted/60"
+          >
+            Ordenar
+          </button>
+        </div>
+      )}
+
       <section className="overflow-hidden rounded-2xl border border-border bg-surface">
         <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-bg/40 px-3.5 py-2 text-[10px] font-semibold tracking-wide text-text-muted uppercase">
           <div className="flex items-center gap-2.5">
@@ -189,7 +344,7 @@ export function RankingTournamentSection({
         </div>
 
         <ul className="divide-y divide-border/70">
-          {computedRows.map((row, idx) => {
+          {displayedRows.map((row, idx) => {
             const entrant = entrantById.get(row.entrant_id);
             const firstPlayer = entrant?.players[0];
             const isSoloGuest =
@@ -212,7 +367,7 @@ export function RankingTournamentSection({
                       row.rank === 1 ? 'text-accent-bright' : 'text-text-muted'
                     }`}
                   >
-                    {row.rank}
+                    {row.rank ?? '—'}
                   </span>
 
                   {firstPlayer && (
@@ -241,12 +396,21 @@ export function RankingTournamentSection({
                     (canEdit ? (
                       <input
                         type="text"
+                        inputMode="decimal"
                         aria-label={`${scorePlaceholder} de ${formatEntrantName(entrant, memberById)}`}
                         value={row.score_text}
                         onChange={(e) => updateScore(idx, e.target.value)}
+                        onBlur={() => reorderNow()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            reorderNow();
+                            e.currentTarget.blur();
+                          }
+                        }}
                         maxLength={24}
                         placeholder={scorePlaceholder}
-                        className="w-20 rounded-lg border border-border bg-surface-elevated px-2 py-1 text-right text-xs tabular-nums text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
+                        className="w-24 rounded-lg border border-border bg-surface-elevated px-2 py-1 text-right text-xs tabular-nums text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
                       />
                     ) : row.score_text ? (
                       <span className="text-xs font-medium tabular-nums text-text-muted">
@@ -254,7 +418,7 @@ export function RankingTournamentSection({
                       </span>
                     ) : null)}
 
-                  {canEdit && (
+                  {canEdit && !showScoreCol && (
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -299,9 +463,14 @@ export function RankingTournamentSection({
 
       {canEdit && (
         <div className="space-y-2">
-          {firstPlaceCount !== 1 && (
+          {firstPlaceCount > 1 && (
             <p className="text-[11px] text-negative">
               Hay empate en el 1° puesto. Desempatá antes de finalizar.
+            </p>
+          )}
+          {showScoreCol && firstPlaceCount === 0 && (
+            <p className="text-[11px] text-text-muted">
+              Cargá números o tiempos (MM:SS) para ordenar automáticamente.
             </p>
           )}
 

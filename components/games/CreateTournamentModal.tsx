@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 import {
   calculateBracketSize,
+  getGroupLabel,
   getTournamentGameCatalog,
   normalizeGameKey,
 } from '../../lib/games';
@@ -25,6 +26,7 @@ import type {
   GameMatchPlayer,
   GroupEvent,
   Member,
+  RankingSortDirection,
   SwissMode,
   Tournament,
   TournamentBracketStyle,
@@ -64,11 +66,43 @@ type ManualPair = {
 
 const FORMAT_TABS: { id: TournamentMode; label: string }[] = [
   { id: 'bracket', label: 'Eliminación' },
+  { id: 'groups_knockout', label: 'Mundial' },
   { id: 'league', label: 'Liga' },
   { id: 'swiss', label: 'Suizo' },
   { id: 'ranking', label: 'Ranking' },
   { id: 'quick', label: 'Solo campeón' },
 ];
+
+const GROUP_COUNTS = [1, 2, 4, 8] as const;
+const VALID_PLAYOFF_SIZES = [2, 4, 8, 16] as const;
+
+function getValidQualifiersForGroupCount(
+  entrantCount: number,
+  groupCount: 1 | 2 | 4 | 8
+): number[] {
+  const minGroupSize = Math.floor(entrantCount / groupCount);
+  if (minGroupSize < 2) return [];
+  const list: number[] = [];
+  for (const ps of VALID_PLAYOFF_SIZES) {
+    if (ps % groupCount !== 0) continue;
+    const q = ps / groupCount;
+    if (q >= 1 && q <= minGroupSize) {
+      list.push(q);
+    }
+  }
+  return list;
+}
+
+function buildBalancedGroupAssignments(
+  entrantIds: string[],
+  groupCount: number
+): string[][] {
+  const groups: string[][] = Array.from({ length: groupCount }, () => []);
+  entrantIds.forEach((id, idx) => {
+    groups[idx % groupCount].push(id);
+  });
+  return groups;
+}
 
 function buildInitialBracketPairs(
   entrantIds: string[],
@@ -193,11 +227,25 @@ export function CreateTournamentModal({
   const [swissPlayoffSize, setSwissPlayoffSize] = useState<0 | 2 | 4 | 8>(0);
   const [swissThirdPlace, setSwissThirdPlace] = useState(false);
 
-  // Ranking único
-  const [showScoreLabel, setShowScoreLabel] = useState(false);
-  const [scoreLabel, setScoreLabel] = useState('');
+  // Mundial (Grupos + Playoffs)
+  const [gkGroupCount, setGkGroupCount] = useState<1 | 2 | 4 | 8>(2);
+  const [gkGroupCountTouched, setGkGroupCountTouched] = useState(false);
+  const [gkQualifiersPerGroup, setGkQualifiersPerGroup] = useState(2);
+  const [gkLegs, setGkLegs] = useState<1 | 2>(1);
+  const [gkAllowDraws, setGkAllowDraws] = useState(true);
+  const [gkPlayoffStyle, setGkPlayoffStyle] =
+    useState<TournamentBracketStyle>('single');
+  const [gkThirdPlace, setGkThirdPlace] = useState(false);
+  const [gkGrandFinalReset, setGkGrandFinalReset] = useState(true);
+  const [manualGroups, setManualGroups] = useState<string[][]>([]);
+  const [manualGroupsTouched, setManualGroupsTouched] = useState(false);
 
-  // Serie por defecto (Eliminación, Liga y Suizo)
+  // Ranking único
+  const [showScoreLabel, setShowScoreLabel] = useState(true);
+  const [scoreLabel, setScoreLabel] = useState('');
+  const [rankingSort, setRankingSort] = useState<RankingSortDirection>('desc');
+
+  // Serie por defecto (Eliminación, Mundial, Liga y Suizo)
   const [defaultBestOf, setDefaultBestOf] =
     useState<TournamentSeriesBestOf>(1);
 
@@ -270,8 +318,19 @@ export function CreateTournamentModal({
     setSwissAllowDraws(false);
     setSwissPlayoffSize(0);
     setSwissThirdPlace(false);
-    setShowScoreLabel(false);
+    setGkGroupCount(n >= 8 ? 2 : 1);
+    setGkGroupCountTouched(false);
+    setGkQualifiersPerGroup(2);
+    setGkLegs(1);
+    setGkAllowDraws(true);
+    setGkPlayoffStyle('single');
+    setGkThirdPlace(false);
+    setGkGrandFinalReset(true);
+    setManualGroups([]);
+    setManualGroupsTouched(false);
+    setShowScoreLabel(true);
     setScoreLabel('');
+    setRankingSort('desc');
     setDefaultBestOf(1);
     setPlayedAt(today);
     setEventId(validDefaultEvent);
@@ -421,6 +480,109 @@ export function CreateTournamentModal({
     swissPlayoffSize,
   ]);
 
+  // Ajustar defaults y opciones válidas de Mundial según cantidad de participantes
+  const validGkGroupCounts = useMemo(
+    () =>
+      GROUP_COUNTS.filter(
+        (g) => getValidQualifiersForGroupCount(entrantCount, g).length > 0
+      ),
+    [entrantCount]
+  );
+
+  const validGkQualifiers = useMemo(
+    () => getValidQualifiersForGroupCount(entrantCount, gkGroupCount),
+    [entrantCount, gkGroupCount]
+  );
+
+  const gkPlayoffSize = gkGroupCount * gkQualifiersPerGroup;
+  const gkMaxGroupSize = Math.ceil(entrantCount / Math.max(1, gkGroupCount));
+  const gkCanPlayTwoLegs =
+    (gkMaxGroupSize % 2 === 1 ? gkMaxGroupSize : gkMaxGroupSize - 1) * 2 <= 40;
+
+  useEffect(() => {
+    if (mode !== 'groups_knockout') return;
+    if (validGkGroupCounts.length === 0) return;
+
+    let nextG = gkGroupCount;
+    if (!gkGroupCountTouched) {
+      const suggested: 1 | 2 | 4 | 8 =
+        entrantCount >= 16 ? 4 : entrantCount >= 6 ? 2 : 1;
+      if (validGkGroupCounts.includes(suggested)) {
+        nextG = suggested;
+      } else {
+        nextG = validGkGroupCounts[0];
+      }
+      if (nextG !== gkGroupCount) {
+        setGkGroupCount(nextG);
+      }
+    } else if (!validGkGroupCounts.includes(gkGroupCount)) {
+      nextG = validGkGroupCounts[validGkGroupCounts.length - 1];
+      setGkGroupCount(nextG);
+    }
+
+    const qOptions = getValidQualifiersForGroupCount(entrantCount, nextG);
+    if (qOptions.length > 0 && !qOptions.includes(gkQualifiersPerGroup)) {
+      const preferred = qOptions.includes(2) ? 2 : qOptions[0];
+      setGkQualifiersPerGroup(preferred);
+    }
+  }, [
+    mode,
+    entrantCount,
+    validGkGroupCounts,
+    gkGroupCount,
+    gkGroupCountTouched,
+    gkQualifiersPerGroup,
+  ]);
+
+  useEffect(() => {
+    if (mode !== 'groups_knockout') return;
+    if (gkPlayoffSize < 4) {
+      if (gkPlayoffStyle === 'double') setGkPlayoffStyle('single');
+      if (gkThirdPlace) setGkThirdPlace(false);
+    }
+    if (!gkCanPlayTwoLegs && gkLegs === 2) {
+      setGkLegs(1);
+    }
+  }, [
+    mode,
+    gkPlayoffSize,
+    gkPlayoffStyle,
+    gkThirdPlace,
+    gkCanPlayTwoLegs,
+    gkLegs,
+  ]);
+
+  // Sincronizar manualGroups en Mundial
+  useEffect(() => {
+    if (mode !== 'groups_knockout' || seeding !== 'manual') return;
+    if (entrantCount < 4 || entrantCount > 32) {
+      setManualGroups([]);
+      return;
+    }
+    const ids = builtEntrants.map((e) => e.id);
+    const validSet = new Set(ids);
+
+    setManualGroups((prev) => {
+      const sameGroupCount = prev.length === gkGroupCount;
+      const flatPrev = prev.flat();
+      const allValid =
+        sameGroupCount &&
+        flatPrev.length === ids.length &&
+        new Set(flatPrev).size === ids.length &&
+        flatPrev.every((id) => validSet.has(id));
+      if (allValid && manualGroupsTouched) return prev;
+      if (allValid) return prev;
+      return buildBalancedGroupAssignments(ids, gkGroupCount);
+    });
+  }, [
+    mode,
+    seeding,
+    builtEntrants,
+    entrantCount,
+    gkGroupCount,
+    manualGroupsTouched,
+  ]);
+
   // Apagar 3° puesto automáticamente si baja a < 4 participantes
   useEffect(() => {
     if (hasThirdPlace && entrantCount < 4) {
@@ -513,11 +675,11 @@ export function CreateTournamentModal({
     if (bracketStyle !== 'single') return true;
     if (hasThirdPlace) return true;
     if (!grandFinalReset) return true;
-    if (showScoreLabel || scoreLabel.trim().length > 0) return true;
+    if (!showScoreLabel || scoreLabel.trim().length > 0 || rankingSort !== 'desc') return true;
     if (defaultBestOf !== 1) return true;
     if (playedAt !== initialDefaults.playedAt) return true;
     if (eventId !== initialDefaults.eventId) return true;
-    if (manualTouched) return true;
+    if (manualTouched || manualGroupsTouched) return true;
 
     const sameMembers =
       selectedMemberIds.length === initialDefaults.activeIds.length &&
@@ -549,10 +711,12 @@ export function CreateTournamentModal({
     grandFinalReset,
     showScoreLabel,
     scoreLabel,
+    rankingSort,
     defaultBestOf,
     playedAt,
     eventId,
     manualTouched,
+    manualGroupsTouched,
     selectedMemberIds,
     initialDefaults,
     teams,
@@ -649,7 +813,10 @@ export function CreateTournamentModal({
   }
 
   function handleAddTeam() {
-    const limit = mode === 'quick' || mode === 'ranking' ? 32 : 16;
+    const limit =
+      mode === 'quick' || mode === 'ranking' || mode === 'groups_knockout'
+        ? 32
+        : 16;
     if (teams.length >= limit) return;
     setTeams((prev) => [
       ...prev,
@@ -744,6 +911,33 @@ export function CreateTournamentModal({
     );
   }
 
+  function handleManualGroupSlotChange(
+    groupIdx: number,
+    slotIdx: number,
+    newEntrantId: string
+  ) {
+    setError(null);
+    setManualGroupsTouched(true);
+    setManualGroups((prev) => {
+      const oldEntrantId = prev[groupIdx]?.[slotIdx] ?? '';
+      if (!newEntrantId || oldEntrantId === newEntrantId) return prev;
+      const next = prev.map((g) => [...g]);
+      for (let gi = 0; gi < next.length; gi++) {
+        for (let si = 0; si < next[gi].length; si++) {
+          if (
+            !(gi === groupIdx && si === slotIdx) &&
+            next[gi][si] === newEntrantId
+          ) {
+            next[gi][si] = oldEntrantId;
+            break;
+          }
+        }
+      }
+      next[groupIdx][slotIdx] = newEntrantId;
+      return next;
+    });
+  }
+
   function handleManualSlotChange(
     pairIndex: number,
     side: 'a' | 'b',
@@ -818,6 +1012,15 @@ export function CreateTournamentModal({
         setError('Un torneo suizo requiere entre 4 y 16 participantes.');
         return;
       }
+    } else if (mode === 'groups_knockout') {
+      if (entrantCount < 4 || entrantCount > 32) {
+        setError('Un Mundial requiere entre 4 y 32 participantes.');
+        return;
+      }
+      if (!validGkQualifiers.includes(gkQualifiersPerGroup)) {
+        setError('Revisá la cantidad de grupos y clasificados a playoffs.');
+        return;
+      }
     } else if (mode === 'ranking') {
       if (entrantCount < 2 || entrantCount > 32) {
         setError('Un ranking único requiere entre 2 y 32 participantes.');
@@ -877,10 +1080,26 @@ export function CreateTournamentModal({
               has_third_place: swissPlayoffSize >= 4 && swissThirdPlace,
               default_best_of: defaultBestOf,
             };
+    } else if (mode === 'groups_knockout') {
+      const effStyle: TournamentBracketStyle =
+        gkPlayoffSize >= 4 ? gkPlayoffStyle : 'single';
+      formatSettings = {
+        group_count: gkGroupCount,
+        qualifiers_per_group: gkQualifiersPerGroup,
+        playoff_size: gkPlayoffSize as 2 | 4 | 8 | 16,
+        legs: gkCanPlayTwoLegs ? gkLegs : 1,
+        allow_draws: gkAllowDraws,
+        playoff_bracket_style: effStyle,
+        has_third_place:
+          effStyle === 'single' && gkPlayoffSize >= 4 && gkThirdPlace,
+        grand_final_reset: effStyle === 'double' && gkGrandFinalReset,
+        default_best_of: defaultBestOf,
+      };
     } else if (mode === 'ranking') {
       formatSettings = {
         show_score_label: showScoreLabel,
         score_label: showScoreLabel ? scoreLabel.trim() || null : null,
+        ranking_sort: rankingSort,
       };
     }
 
@@ -909,6 +1128,13 @@ export function CreateTournamentModal({
         effectiveBracketStyle === 'double' &&
         grandFinalReset;
 
+      const groupAssignmentsPayload =
+        mode === 'groups_knockout' &&
+        seeding === 'manual' &&
+        gkGroupCount > 1
+          ? manualGroups
+          : null;
+
       const { data, error: rpcError } = await supabase.rpc(
         'create_tournament',
         {
@@ -920,7 +1146,11 @@ export function CreateTournamentModal({
           p_entrants: entrantsPayload,
           p_played_at: playedAt || getTodayLocalISO(),
           p_seeding:
-            mode === 'quick' || mode === 'ranking' ? 'manual' : seeding,
+            mode === 'quick' || mode === 'ranking'
+              ? 'manual'
+              : mode === 'groups_knockout' && gkGroupCount <= 1
+                ? 'random'
+                : seeding,
           p_round1_pairs: pairsPayload,
           p_champion_entrant_id: mode === 'quick' ? championEntrantId : null,
           p_note: note.trim() || null,
@@ -930,6 +1160,7 @@ export function CreateTournamentModal({
           p_grand_final_reset: effectiveGrandFinalReset,
           p_format_settings: formatSettings,
           p_standings: null,
+          p_group_assignments: groupAssignmentsPayload,
         }
       );
 
@@ -1560,10 +1791,84 @@ export function CreateTournamentModal({
             </div>
           )}
 
+          {/* Grupos iniciales (Mundial con > 1 grupo) */}
+          {mode === 'groups_knockout' &&
+            gkGroupCount > 1 &&
+            entrantCount >= 4 &&
+            entrantCount <= 32 && (
+              <div className="space-y-2.5">
+                <span className="block text-xs text-text-muted">
+                  Grupos iniciales
+                </span>
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg/70 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setSeeding('random')}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      seeding === 'random'
+                        ? 'border-border bg-surface-elevated text-text'
+                        : 'border-transparent text-text-muted hover:text-text'
+                    }`}
+                  >
+                    Sortear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSeeding('manual')}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      seeding === 'manual'
+                        ? 'border-border bg-surface-elevated text-text'
+                        : 'border-transparent text-text-muted hover:text-text'
+                    }`}
+                  >
+                    Armar a mano
+                  </button>
+                </div>
+
+                {seeding === 'manual' && manualGroups.length === gkGroupCount && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {manualGroups.map((grp, gi) => (
+                      <div
+                        key={gi}
+                        className="space-y-1.5 rounded-xl border border-border bg-bg/60 p-2.5"
+                      >
+                        <p className="text-[11px] font-semibold text-text-muted">
+                          {getGroupLabel(gi, gkGroupCount)}
+                        </p>
+                        {grp.map((eid, si) => (
+                          <select
+                            key={`${gi}-${si}`}
+                            aria-label={`${getGroupLabel(gi, gkGroupCount)} lugar ${si + 1}`}
+                            value={eid}
+                            onChange={(e) =>
+                              handleManualGroupSlotChange(
+                                gi,
+                                si,
+                                e.target.value
+                              )
+                            }
+                            className="w-full rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none"
+                          >
+                            {builtEntrants.map((ent) => (
+                              <option key={ent.id} value={ent.id}>
+                                {ent.displayLabel}
+                              </option>
+                            ))}
+                          </select>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
           {/* Aclaración breve en Ranking */}
           {mode === 'ranking' && (
             <p className="text-xs text-text-muted">
-              Ordenás las posiciones desde la pantalla del torneo.
+              {showScoreLabel
+                ? 'Cargás puntajes o tiempos y se ordena solo.'
+                : 'Ordenás las posiciones desde la pantalla del torneo.'}
             </p>
           )}
 
@@ -2034,18 +2339,239 @@ export function CreateTournamentModal({
               </>
             )}
 
+            {/* Opciones de Mundial (Grupos + Playoffs) */}
+            {mode === 'groups_knockout' && (
+              <>
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">Grupos</span>
+                  <div
+                    role="tablist"
+                    aria-label="Cantidad de grupos"
+                    className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]"
+                  >
+                    {GROUP_COUNTS.map((g) => {
+                      const available = validGkGroupCounts.includes(g);
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          role="tab"
+                          disabled={!available}
+                          aria-selected={gkGroupCount === g}
+                          onClick={() => {
+                            setError(null);
+                            setGkGroupCountTouched(true);
+                            setGkGroupCount(g);
+                            setManualGroupsTouched(false);
+                          }}
+                          className={`rounded-md px-2.5 py-1 font-semibold tabular-nums transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                            gkGroupCount === g
+                              ? 'bg-surface-elevated text-text'
+                              : 'text-text-muted hover:text-text'
+                          }`}
+                        >
+                          {g}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {validGkQualifiers.length > 0 && (
+                  <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-medium text-text">
+                        Clasifican por grupo
+                      </span>
+                      <span className="block text-[10px] tabular-nums text-text-muted">
+                        Playoffs Top {gkPlayoffSize}
+                      </span>
+                    </div>
+                    <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                      {validGkQualifiers.map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => setGkQualifiersPerGroup(q)}
+                          className={`rounded-md px-2.5 py-1 font-semibold tabular-nums transition ${
+                            gkQualifiersPerGroup === q
+                              ? 'bg-surface-elevated text-text'
+                              : 'text-text-muted hover:text-text'
+                          }`}
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">Vueltas</span>
+                  <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setGkLegs(1)}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        gkLegs === 1
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Solo ida
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!gkCanPlayTwoLegs}
+                      onClick={() => setGkLegs(2)}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                        gkLegs === 2
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Ida y vuelta
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">
+                    Permitir empates
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={gkAllowDraws}
+                    aria-label="Permitir empates en grupos"
+                    onClick={() => setGkAllowDraws((prev) => !prev)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                      gkAllowDraws
+                        ? 'border-accent bg-accent'
+                        : 'border-border bg-surface-elevated'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-text transition-transform ${
+                        gkAllowDraws ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">
+                    Playoffs
+                  </span>
+                  <div
+                    role="tablist"
+                    aria-label="Formato de playoffs"
+                    className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={gkPlayoffStyle === 'single'}
+                      onClick={() => setGkPlayoffStyle('single')}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        gkPlayoffStyle === 'single'
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Simple
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      disabled={gkPlayoffSize < 4}
+                      aria-selected={gkPlayoffStyle === 'double'}
+                      onClick={() => {
+                        setGkPlayoffStyle('double');
+                        setGkThirdPlace(false);
+                      }}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                        gkPlayoffStyle === 'double'
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Doble
+                    </button>
+                  </div>
+                </div>
+
+                {gkPlayoffStyle === 'single' && gkPlayoffSize >= 4 && (
+                  <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                    <span className="text-xs font-medium text-text">
+                      Partido por el 3° puesto
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={gkThirdPlace}
+                      aria-label="Partido por el 3° puesto en playoffs"
+                      onClick={() => setGkThirdPlace((prev) => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                        gkThirdPlace
+                          ? 'border-accent bg-accent'
+                          : 'border-border bg-surface-elevated'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-text transition-transform ${
+                          gkThirdPlace ? 'translate-x-5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
+
+                {gkPlayoffStyle === 'double' && gkPlayoffSize >= 4 && (
+                  <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-medium text-text">
+                        Reset en la Gran Final
+                      </span>
+                      <span className="block text-[10px] text-text-muted">
+                        Desempate si gana quien viene de perdedores
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={gkGrandFinalReset}
+                      aria-label="Reset en la Gran Final"
+                      onClick={() => setGkGrandFinalReset((prev) => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                        gkGrandFinalReset
+                          ? 'border-accent bg-accent'
+                          : 'border-border bg-surface-elevated'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-text transition-transform ${
+                          gkGrandFinalReset ? 'translate-x-5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
             {/* Opciones de Ranking único */}
             {mode === 'ranking' && (
               <>
                 <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
                   <span className="text-xs font-medium text-text">
-                    Mostrar columna de puntaje/nota
+                    Ordenar por puntaje/tiempo
                   </span>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={showScoreLabel}
-                    aria-label="Mostrar columna de puntaje o nota"
+                    aria-label="Ordenar por puntaje o tiempo"
                     onClick={() => setShowScoreLabel((prev) => !prev)}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
                       showScoreLabel
@@ -2062,29 +2588,72 @@ export function CreateTournamentModal({
                 </div>
 
                 {showScoreLabel && (
-                  <div className="flex min-h-[46px] items-center justify-between gap-3 px-3.5 py-2">
-                    <label
-                      htmlFor="ranking-score-label"
-                      className="shrink-0 text-xs font-medium text-text"
-                    >
-                      Etiqueta
-                    </label>
-                    <input
-                      id="ranking-score-label"
-                      type="text"
-                      value={scoreLabel}
-                      onChange={(e) => setScoreLabel(e.target.value)}
-                      maxLength={24}
-                      placeholder="Ej. Pts, Tiempo, Fichas"
-                      className="min-w-0 flex-1 bg-transparent py-1 text-right text-xs text-text placeholder:text-text-muted/60 focus:outline-none"
-                    />
-                  </div>
+                  <>
+                    <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                      <span className="text-xs font-medium text-text">
+                        Criterio
+                      </span>
+                      <div
+                        role="tablist"
+                        aria-label="Criterio de ganador"
+                        className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={rankingSort === 'desc'}
+                          onClick={() => setRankingSort('desc')}
+                          className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                            rankingSort === 'desc'
+                              ? 'bg-surface-elevated text-text'
+                              : 'text-text-muted hover:text-text'
+                          }`}
+                        >
+                          Mayor gana
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={rankingSort === 'asc'}
+                          onClick={() => setRankingSort('asc')}
+                          className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                            rankingSort === 'asc'
+                              ? 'bg-surface-elevated text-text'
+                              : 'text-text-muted hover:text-text'
+                          }`}
+                        >
+                          Menor gana
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex min-h-[46px] items-center justify-between gap-3 px-3.5 py-2">
+                      <label
+                        htmlFor="ranking-score-label"
+                        className="shrink-0 text-xs font-medium text-text"
+                      >
+                        Etiqueta
+                      </label>
+                      <input
+                        id="ranking-score-label"
+                        type="text"
+                        value={scoreLabel}
+                        onChange={(e) => setScoreLabel(e.target.value)}
+                        maxLength={24}
+                        placeholder="Ej. Pts, Tiempo, Fichas"
+                        className="min-w-0 flex-1 bg-transparent py-1 text-right text-xs text-text placeholder:text-text-muted/60 focus:outline-none"
+                      />
+                    </div>
+                  </>
                 )}
               </>
             )}
 
-            {/* Serie por defecto (Eliminación, Liga y Suizo) */}
-            {(mode === 'bracket' || mode === 'league' || mode === 'swiss') && (
+            {/* Serie por defecto (Eliminación, Mundial, Liga y Suizo) */}
+            {(mode === 'bracket' ||
+              mode === 'groups_knockout' ||
+              mode === 'league' ||
+              mode === 'swiss') && (
               <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
                 <span className="text-xs font-medium text-text">
                   Serie por defecto

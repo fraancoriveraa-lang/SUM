@@ -4,6 +4,7 @@ import type {
   GameMatchPlayer,
   GameMatchSide,
   Member,
+  RankingSortDirection,
   Tournament,
   TournamentEntrant,
   TournamentMatch,
@@ -188,6 +189,90 @@ export function formatMatchSeriesTag(match: TournamentMatch): string | null {
     return `Bo${match.best_of}`;
   }
   return null;
+}
+
+/**
+ * Parsea una métrica de ranking: número decimal/entero o tiempo MM:SS(.d) / HH:MM:SS(.d) en segundos.
+ * Vacío o texto no interpretable devuelve null.
+ */
+export function parseRankingMetric(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const num = parseStrictNumericScore(trimmed);
+  if (num !== null) return num;
+
+  const mmss = /^(\d+):([0-5]?\d)(?:[.,](\d+))?$/.exec(trimmed);
+  if (mmss) {
+    const mins = Number(mmss[1]);
+    const secs = Number(mmss[2]);
+    const frac = mmss[3] ? Number(`0.${mmss[3]}`) : 0;
+    const total = mins * 60 + secs + frac;
+    return Number.isFinite(total) ? total : null;
+  }
+
+  const hhmmss = /^(\d+):([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?$/.exec(trimmed);
+  if (hhmmss) {
+    const hrs = Number(hhmmss[1]);
+    const mins = Number(hhmmss[2]);
+    const secs = Number(hhmmss[3]);
+    const frac = hhmmss[4] ? Number(`0.${hhmmss[4]}`) : 0;
+    const total = hrs * 3600 + mins * 60 + secs + frac;
+    return Number.isFinite(total) ? total : null;
+  }
+
+  return null;
+}
+
+/**
+ * Ordena filas de ranking automáticamente por métrica válida (mayor o menor gana),
+ * aplica standard competition ranking (1, 1, 3) y deja sin métrica al final con rank null.
+ */
+export function computeAutoRanking<T extends { score_text: string }>(
+  rows: T[],
+  direction: RankingSortDirection = 'desc'
+): (T & { metric: number | null; rank: number | null })[] {
+  const indexed = rows.map((row, originalIndex) => ({
+    row,
+    originalIndex,
+    metric: parseRankingMetric(row.score_text),
+  }));
+
+  const valid = indexed
+    .filter((item): item is { row: T; originalIndex: number; metric: number } =>
+      item.metric !== null
+    )
+    .sort((a, b) => {
+      const diff =
+        direction === 'asc' ? a.metric - b.metric : b.metric - a.metric;
+      if (Math.abs(diff) > 1e-9) return diff;
+      return a.originalIndex - b.originalIndex;
+    });
+
+  const rankedValid = assignCompetitionRanks(
+    valid,
+    (prev, curr) => Math.abs(prev.metric - curr.metric) <= 1e-9
+  ).map((item) => ({
+    ...item.row,
+    metric: item.metric,
+    rank: item.rank as number | null,
+  }));
+
+  const invalid = indexed
+    .filter((item) => item.metric === null)
+    .map((item) => ({
+      ...item.row,
+      metric: null as number | null,
+      rank: null as number | null,
+    }));
+
+  return [...rankedValid, ...invalid];
+}
+
+export function getGroupLabel(groupIndex: number, groupCount: number): string {
+  if (groupCount <= 1) return 'Tabla única';
+  const letter = String.fromCharCode(65 + Math.max(0, Math.min(25, groupIndex)));
+  return `Grupo ${letter}`;
 }
 
 export type GameRankingResult = {
@@ -475,6 +560,10 @@ export function getTournamentFormatLabel(tournament: Tournament): string {
       ? 'Suizo · Worlds'
       : 'Suizo';
   }
+  if (tournament.mode === 'groups_knockout') {
+    const gc = tournament.format_settings?.group_count ?? 2;
+    return gc <= 1 ? 'Liguilla + Playoffs' : `Mundial · ${gc} grupos`;
+  }
   if (tournament.mode === 'ranking') return 'Ranking único';
   if (tournament.mode === 'quick') return 'Solo campeón';
   return tournament.bracket_style === 'double'
@@ -485,6 +574,11 @@ export function getTournamentFormatLabel(tournament: Tournament): string {
 export function getTournamentShortTag(tournament: Tournament): string | null {
   if (tournament.mode === 'league') return 'Liga';
   if (tournament.mode === 'swiss') return 'Suizo';
+  if (tournament.mode === 'groups_knockout') {
+    return (tournament.format_settings?.group_count ?? 2) <= 1
+      ? 'Liguilla'
+      : 'Mundial';
+  }
   if (tournament.mode === 'ranking') return 'Ranking';
   if (tournament.mode === 'bracket' && tournament.bracket_style === 'double') {
     return 'Doble';
@@ -497,6 +591,21 @@ export function getTournamentActiveStatusLabel(
   matches: TournamentMatch[]
 ): string {
   if (tournament.status === 'completed') return 'Finalizado';
+
+  if (tournament.mode === 'groups_knockout') {
+    if (tournament.current_stage === 'playoffs') return 'Playoffs';
+    const groupMatches = matches.filter(
+      (m) => m.tournament_id === tournament.id && m.bracket_side === 'group'
+    );
+    const pendingRounds = groupMatches
+      .filter((m) => !m.is_bye && m.status === 'pending')
+      .map((m) => m.round);
+    if (pendingRounds.length > 0) {
+      return `Grupos · F${Math.min(...pendingRounds)}`;
+    }
+    if (groupMatches.length > 0) return 'Grupos completos';
+    return 'En curso';
+  }
 
   if (tournament.mode === 'league') {
     const leagueMatches = matches.filter(
@@ -532,8 +641,15 @@ export function getTournamentMatchLabel(
   match: TournamentMatch,
   totalWinnersRounds: number,
   totalLosersRounds: number,
-  isDoubleElimination: boolean
+  isDoubleElimination: boolean,
+  groupCount = 2
 ): string {
+  if (match.bracket_side === 'group') {
+    const gLabel = getGroupLabel(match.group_index ?? 0, groupCount);
+    return groupCount <= 1
+      ? `Fecha ${match.round}`
+      : `${gLabel} · Fecha ${match.round}`;
+  }
   if (match.bracket_side === 'league') return `Fecha ${match.round}`;
   if (match.bracket_side === 'swiss') return `Ronda ${match.round}`;
   if (match.bracket_side === 'third_place') return '3° puesto';
@@ -551,17 +667,33 @@ export function getTournamentMatchLabel(
 export function computeLeagueStandings(
   tournament: Tournament,
   matches: TournamentMatch[],
-  memberById: Map<string, Member>
+  memberById: Map<string, Member>,
+  options?: {
+    bracketSide?: 'league' | 'group';
+    groupIndex?: number;
+    entrantIds?: string[];
+  }
 ): LeagueStandingsResult {
+  const bracketSide = options?.bracketSide ?? 'league';
   const allowDraws = tournament.format_settings?.allow_draws ?? true;
   const leagueMatches = matches.filter(
-    (m) => m.tournament_id === tournament.id && m.bracket_side === 'league'
+    (m) =>
+      m.tournament_id === tournament.id &&
+      m.bracket_side === bracketSide &&
+      (bracketSide !== 'group' ||
+        options?.groupIndex === undefined ||
+        (m.group_index ?? 0) === options.groupIndex)
   );
+
+  const allowedEntrantSet = options?.entrantIds
+    ? new Set(options.entrantIds)
+    : null;
 
   type Acc = Omit<LeagueStandingRow, 'rank'>;
   const map = new Map<string, Acc>();
 
   for (const ent of tournament.entrants) {
+    if (allowedEntrantSet && !allowedEntrantSet.has(ent.id)) continue;
     map.set(ent.id, {
       entrantId: ent.id,
       label: formatEntrantName(ent, memberById),
@@ -980,6 +1112,206 @@ export function proposeSwissPlayoffPairs(
   }));
 }
 
+export function computeGroupStandings(
+  tournament: Tournament,
+  matches: TournamentMatch[],
+  groupIndex: number,
+  memberById: Map<string, Member> = new Map()
+): LeagueStandingsResult {
+  const configured = tournament.format_settings?.groups?.[groupIndex];
+  let entrantIds: string[];
+  if (Array.isArray(configured) && configured.length > 0) {
+    entrantIds = configured;
+  } else {
+    const idSet = new Set<string>();
+    for (const m of matches) {
+      if (
+        m.tournament_id === tournament.id &&
+        m.bracket_side === 'group' &&
+        (m.group_index ?? 0) === groupIndex
+      ) {
+        if (m.entrant_a_id) idSet.add(m.entrant_a_id);
+        if (m.entrant_b_id) idSet.add(m.entrant_b_id);
+      }
+    }
+    entrantIds = Array.from(idSet);
+  }
+
+  return computeLeagueStandings(tournament, matches, memberById, {
+    bracketSide: 'group',
+    groupIndex,
+    entrantIds,
+  });
+}
+
+export function proposeGroupPlayoffPairs(
+  tournament: Tournament,
+  matches: TournamentMatch[],
+  memberById: Map<string, Member> = new Map()
+): { a: string; b: string }[] {
+  const groupCount = tournament.format_settings?.group_count ?? 2;
+  const q = tournament.format_settings?.qualifiers_per_group ?? 2;
+  const playoffSize = groupCount * q;
+
+  const byGroup: string[][] = [];
+  for (let g = 0; g < groupCount; g++) {
+    const table = computeGroupStandings(tournament, matches, g, memberById);
+    byGroup.push(table.rows.slice(0, q).map((r) => r.entrantId));
+  }
+
+  const pick = (g: number, seed: number): string | undefined =>
+    byGroup[g]?.[seed];
+
+  const buildFromCoords = (
+    coords: [[number, number], [number, number]][]
+  ): { a: string; b: string }[] | null => {
+    const result: { a: string; b: string }[] = [];
+    for (const [[g1, s1], [g2, s2]] of coords) {
+      const a = pick(g1, s1);
+      const b = pick(g2, s2);
+      if (!a || !b) return null;
+      result.push({ a, b });
+    }
+    return result;
+  };
+
+  if (groupCount === 1) {
+    const table = byGroup[0] ?? [];
+    if (table.length < playoffSize) return [];
+    const order: [number, number][] =
+      playoffSize === 2
+        ? [[0, 1]]
+        : playoffSize === 4
+          ? [
+              [0, 3],
+              [1, 2],
+            ]
+          : playoffSize === 8
+            ? [
+                [0, 7],
+                [3, 4],
+                [1, 6],
+                [2, 5],
+              ]
+            : [
+                [0, 15],
+                [7, 8],
+                [3, 12],
+                [4, 11],
+                [1, 14],
+                [6, 9],
+                [2, 13],
+                [5, 10],
+              ];
+    return order.map(([i, j]) => ({ a: table[i], b: table[j] }));
+  }
+
+  if (groupCount === 2) {
+    if (q === 1) {
+      const res = buildFromCoords([[[0, 0], [1, 0]]]);
+      if (res) return res;
+    } else if (q === 2) {
+      const res = buildFromCoords([
+        [[0, 0], [1, 1]],
+        [[1, 0], [0, 1]],
+      ]);
+      if (res) return res;
+    } else if (q === 4) {
+      const res = buildFromCoords([
+        [[0, 0], [1, 3]],
+        [[1, 1], [0, 2]],
+        [[1, 0], [0, 3]],
+        [[0, 1], [1, 2]],
+      ]);
+      if (res) return res;
+    } else if (q === 8) {
+      const res = buildFromCoords([
+        [[0, 0], [1, 7]],
+        [[1, 3], [0, 4]],
+        [[1, 1], [0, 6]],
+        [[0, 2], [1, 5]],
+        [[1, 0], [0, 7]],
+        [[0, 3], [1, 4]],
+        [[0, 1], [1, 6]],
+        [[1, 2], [0, 5]],
+      ]);
+      if (res) return res;
+    }
+  }
+
+  if (groupCount === 4) {
+    if (q === 1) {
+      const res = buildFromCoords([
+        [[0, 0], [1, 0]],
+        [[2, 0], [3, 0]],
+      ]);
+      if (res) return res;
+    } else if (q === 2) {
+      const res = buildFromCoords([
+        [[0, 0], [1, 1]],
+        [[2, 0], [3, 1]],
+        [[1, 0], [0, 1]],
+        [[3, 0], [2, 1]],
+      ]);
+      if (res) return res;
+    } else if (q === 4) {
+      const res = buildFromCoords([
+        [[0, 0], [1, 3]],
+        [[2, 1], [3, 2]],
+        [[1, 1], [0, 2]],
+        [[3, 0], [2, 3]],
+        [[1, 0], [0, 3]],
+        [[3, 1], [2, 2]],
+        [[0, 1], [1, 2]],
+        [[2, 0], [3, 3]],
+      ]);
+      if (res) return res;
+    }
+  }
+
+  if (groupCount === 8) {
+    if (q === 1) {
+      const res = buildFromCoords([
+        [[0, 0], [1, 0]],
+        [[2, 0], [3, 0]],
+        [[4, 0], [5, 0]],
+        [[6, 0], [7, 0]],
+      ]);
+      if (res) return res;
+    } else if (q === 2) {
+      const res = buildFromCoords([
+        [[0, 0], [1, 1]],
+        [[2, 0], [3, 1]],
+        [[4, 0], [5, 1]],
+        [[6, 0], [7, 1]],
+        [[1, 0], [0, 1]],
+        [[3, 0], [2, 1]],
+        [[5, 0], [4, 1]],
+        [[7, 0], [6, 1]],
+      ]);
+      if (res) return res;
+    }
+  }
+
+  // Fallback: alternado 1° vs último de otro grupo
+  const fallback: { a: string; b: string }[] = [];
+  const used = new Set<string>();
+  for (let g = 0; g < groupCount; g += 2) {
+    const gA = byGroup[g] ?? [];
+    const gB = byGroup[g + 1] ?? [];
+    for (let s = 0; s < q; s++) {
+      const a = gA[s];
+      const b = gB[q - 1 - s];
+      if (a && b && !used.has(a) && !used.has(b)) {
+        fallback.push({ a, b });
+        used.add(a);
+        used.add(b);
+      }
+    }
+  }
+  return fallback;
+}
+
 export function getTournamentPodium(
   tournament: Tournament,
   matches: TournamentMatch[],
@@ -1039,9 +1371,19 @@ export function getTournamentPodium(
     };
   }
 
+  if (
+    tournament.mode === 'groups_knockout' &&
+    tournament.current_stage !== 'playoffs'
+  ) {
+    return { firstId, secondId: null, thirdId: null };
+  }
+
   const totalWinnersRounds = tournament.total_rounds ?? 1;
 
-  if (tournament.mode === 'bracket' && tournament.bracket_style === 'double') {
+  if (
+    (tournament.mode === 'bracket' || tournament.mode === 'groups_knockout') &&
+    tournament.bracket_style === 'double'
+  ) {
     const resetMatch = matches.find(
       (m) => m.bracket_side === 'grand_final_reset' && m.status === 'completed'
     );

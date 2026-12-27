@@ -534,7 +534,10 @@ export function GroupShell({ children }: { children: ReactNode }) {
       const matchBearingIds = loadedTournaments
         .filter(
           (t) =>
-            t.mode === 'bracket' || t.mode === 'league' || t.mode === 'swiss'
+            t.mode === 'bracket' ||
+            t.mode === 'league' ||
+            t.mode === 'swiss' ||
+            t.mode === 'groups_knockout'
         )
         .map((t) => t.id);
 
@@ -542,14 +545,17 @@ export function GroupShell({ children }: { children: ReactNode }) {
         const { data: tmData, error: tmError } = await supabase
           .from('tournament_matches')
           .select(
-            'id, tournament_id, group_id, bracket_side, round, match_index, entrant_a_id, entrant_b_id, slot_a_is_bye, slot_b_is_bye, score_a, score_b, best_of, winner_entrant_id, is_bye, is_draw, status, updated_at'
+            'id, tournament_id, group_id, bracket_side, group_index, round, match_index, entrant_a_id, entrant_b_id, slot_a_is_bye, slot_b_is_bye, score_a, score_b, best_of, winner_entrant_id, is_bye, is_draw, status, updated_at'
           )
           .in('tournament_id', matchBearingIds)
           .order('round', { ascending: true })
           .order('match_index', { ascending: true });
 
         if (tmError) {
-          if (isMissingSchemaError(tmError, 'best_of')) {
+          if (
+            isMissingSchemaError(tmError, 'group_index') ||
+            isMissingSchemaError(tmError, 'best_of')
+          ) {
             const { data: v14TmData, error: v14TmError } = await supabase
               .from('tournament_matches')
               .select(
@@ -562,10 +568,14 @@ export function GroupShell({ children }: { children: ReactNode }) {
             if (!v14TmError) {
               setTournamentMatches(
                 (
-                  (v14TmData ?? []) as Omit<TournamentMatch, 'best_of'>[]
+                  (v14TmData ?? []) as Omit<
+                    TournamentMatch,
+                    'best_of' | 'group_index'
+                  >[]
                 ).map((m) => ({
                   ...m,
                   bracket_side: m.bracket_side ?? 'winners',
+                  group_index: null,
                   slot_a_is_bye: Boolean(m.slot_a_is_bye),
                   slot_b_is_bye: Boolean(m.slot_b_is_bye),
                   is_draw: Boolean(m.is_draw),
@@ -600,6 +610,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
                     (fallbackTmData ?? []) as Omit<
                       TournamentMatch,
                       | 'bracket_side'
+                      | 'group_index'
                       | 'slot_a_is_bye'
                       | 'slot_b_is_bye'
                       | 'is_draw'
@@ -608,6 +619,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
                   ).map((m) => ({
                     ...m,
                     bracket_side: 'winners',
+                    group_index: null,
                     slot_a_is_bye: m.is_bye && m.entrant_a_id === null,
                     slot_b_is_bye: m.is_bye && m.entrant_b_id === null,
                     is_draw: false,
@@ -648,6 +660,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
                   (fallbackTmData ?? []) as Omit<
                     TournamentMatch,
                     | 'bracket_side'
+                    | 'group_index'
                     | 'slot_a_is_bye'
                     | 'slot_b_is_bye'
                     | 'is_draw'
@@ -656,6 +669,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
                 ).map((m) => ({
                   ...m,
                   bracket_side: 'winners',
+                  group_index: null,
                   slot_a_is_bye: m.is_bye && m.entrant_a_id === null,
                   slot_b_is_bye: m.is_bye && m.entrant_b_id === null,
                   is_draw: false,
@@ -673,6 +687,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
             ((tmData ?? []) as TournamentMatch[]).map((m) => ({
               ...m,
               bracket_side: m.bracket_side ?? 'winners',
+              group_index: m.group_index ?? null,
               slot_a_is_bye: Boolean(m.slot_a_is_bye),
               slot_b_is_bye: Boolean(m.slot_b_is_bye),
               is_draw: Boolean(m.is_draw),

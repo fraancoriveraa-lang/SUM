@@ -196,13 +196,14 @@ export type TournamentMode =
   | 'bracket'
   | 'league'
   | 'swiss'
+  | 'groups_knockout'
   | 'ranking'
   | 'quick';
 export type TournamentEntryType = 'solo' | 'team';
 export type TournamentStatus = 'active' | 'completed';
 export type TournamentSeeding = 'random' | 'manual';
 export type TournamentBracketStyle = 'single' | 'double';
-export type TournamentStage = 'main' | 'swiss' | 'playoffs';
+export type TournamentStage = 'main' | 'groups' | 'swiss' | 'playoffs';
 export type TournamentBracketSide =
   | 'winners'
   | 'losers'
@@ -210,7 +211,8 @@ export type TournamentBracketSide =
   | 'grand_final_reset'
   | 'third_place'
   | 'league'
-  | 'swiss';
+  | 'swiss'
+  | 'group';
 export type TournamentMatchStatus = 'pending' | 'completed' | 'bye';
 
 export type LeagueSettings = {
@@ -226,13 +228,28 @@ export type SwissSettings = {
   losses_to_eliminate?: number;
   total_rounds?: number;
   allow_draws?: boolean;
-  playoff_size?: 0 | 2 | 4 | 8;
+  playoff_size?: 0 | 2 | 4 | 8 | 16;
   has_third_place?: boolean;
 };
+
+export type RankingSortDirection = 'desc' | 'asc';
 
 export type RankingSettings = {
   show_score_label?: boolean;
   score_label?: string | null;
+  ranking_sort?: RankingSortDirection;
+};
+
+export type GroupsKnockoutSettings = {
+  group_count?: 1 | 2 | 4 | 8;
+  qualifiers_per_group?: number;
+  playoff_size?: 0 | 2 | 4 | 8 | 16;
+  legs?: 1 | 2;
+  allow_draws?: boolean;
+  playoff_bracket_style?: TournamentBracketStyle;
+  has_third_place?: boolean;
+  grand_final_reset?: boolean;
+  groups?: string[][];
 };
 
 export type TournamentSeriesBestOf = 1 | 3 | 5;
@@ -243,6 +260,7 @@ export type SeriesSettings = {
 
 export type TournamentFormatSettings = LeagueSettings &
   SwissSettings &
+  GroupsKnockoutSettings &
   RankingSettings &
   SeriesSettings;
 
@@ -293,6 +311,7 @@ export type TournamentMatch = {
   tournament_id: string;
   group_id: string;
   bracket_side: TournamentBracketSide;
+  group_index: number | null;
   round: number;
   match_index: number;
   entrant_a_id: string | null;

@@ -9,22 +9,27 @@ import {
   formatSideDisplayName,
   getGameCatalog,
   getGameFormatLabel,
+  getTournamentActiveStatusLabel,
   getTournamentChampionName,
   getTournamentGameCatalog,
+  getTournamentShortTag,
   normalizeGameKey,
   sortGameMatches,
   sortTournaments,
 } from '../../lib/games';
+import { formatLinkGuestResultMessage } from '../../lib/guests';
 import { formatEventDateRange, formatShortDate } from '../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
 import type {
   GameMatch,
   GroupEvent,
+  LinkGuestResult,
   Member,
   Tournament,
 } from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
 import { useGroupContext } from '../group/GroupContext';
+import { LinkGuestModal } from '../group/LinkGuestModal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { MemberAvatar } from '../ui/MemberAvatar';
 import { CreateTournamentModal } from './CreateTournamentModal';
@@ -61,12 +66,14 @@ export function GamesModule({
   const {
     group,
     members,
+    activeMembers,
     isAdmin,
     events,
     eventsUnavailable,
     gameMatches,
     gameMatchesUnavailable,
     tournaments,
+    tournamentMatches,
     tournamentsUnavailable,
     onGameMatchSaved,
     onGameMatchDeleted,
@@ -107,6 +114,8 @@ export function GamesModule({
   const [matchToDelete, setMatchToDelete] = useState<GameMatch | null>(null);
   const [deletingMatch, setDeletingMatch] = useState(false);
   const [copiedRanking, setCopiedRanking] = useState(false);
+  const [linkingGuestName, setLinkingGuestName] = useState<string | null>(null);
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (autoOpenedRef.current || !initialNewMode) return;
@@ -276,9 +285,15 @@ export function GamesModule({
     setTournamentModalOpen(false);
     setModalDefaultEventId(null);
     await reload();
-    if (created.mode === 'bracket') {
+    if (created.mode !== 'quick') {
       router.push(`${basePath}/juegos/torneos/${created.id}`);
     }
+  }
+
+  async function handleGuestLinked(result: LinkGuestResult) {
+    setLinkingGuestName(null);
+    setLinkNotice(formatLinkGuestResultMessage(result));
+    await reload();
   }
 
   function openCreateTournament() {
@@ -429,6 +444,11 @@ export function GamesModule({
               const linkedEvent = t.event_id
                 ? (eventById.get(t.event_id) ?? null)
                 : null;
+              const shortTag = getTournamentShortTag(t);
+              const activeLabel = getTournamentActiveStatusLabel(
+                t,
+                tournamentMatches
+              );
 
               return (
                 <Link
@@ -456,10 +476,11 @@ export function GamesModule({
 
                   <p className="mt-1 truncate text-xs text-text-muted">
                     <span className="text-text/90">{t.game_name}</span>
+                    {shortTag ? ` · ${shortTag}` : ''}
                     {' · '}
                     {isActive ? (
                       <span className="font-medium text-accent-bright">
-                        En curso
+                        {activeLabel}
                       </span>
                     ) : champName ? (
                       <span>
@@ -482,9 +503,6 @@ export function GamesModule({
                       : t.entrants.length === 1
                         ? 'participante'
                         : 'participantes'}
-                    {t.mode === 'bracket' && t.bracket_style === 'double'
-                      ? ' · Doble'
-                      : ''}
                     {linkedEvent ? ` · ${linkedEvent.title}` : ''}
                   </p>
                 </Link>
@@ -496,6 +514,19 @@ export function GamesModule({
       {/* Sub-tab 2: RANKING (objetivo, solo Títulos; sin puntos) */}
       {subTab === 'ranking' && (
         <div className="space-y-3">
+          {linkNotice && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-positive/40 bg-positive/10 px-3.5 py-2.5 text-xs text-text">
+              <span>{linkNotice}</span>
+              <button
+                type="button"
+                onClick={() => setLinkNotice(null)}
+                className="shrink-0 text-text-muted hover:text-text"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
           {gameMatches.length > 0 && (
             <div className="inline-flex rounded-xl border border-border bg-bg/60 p-0.5 text-[11px]">
               <button
@@ -570,6 +601,19 @@ export function GamesModule({
                                 Inv.
                               </span>
                             )}
+                            {isAdmin && row.isGuest && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setError(null);
+                                  setLinkNotice(null);
+                                  setLinkingGuestName(row.displayName);
+                                }}
+                                className="shrink-0 rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
+                              >
+                                Vincular
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -641,6 +685,19 @@ export function GamesModule({
                             <span className="shrink-0 text-[10px] text-text-muted">
                               Inv.
                             </span>
+                          )}
+                          {isAdmin && row.isGuest && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setError(null);
+                                setLinkNotice(null);
+                                setLinkingGuestName(row.displayName);
+                              }}
+                              className="shrink-0 rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
+                            >
+                              Vincular
+                            </button>
                           )}
                           {row.winStreak >= 2 && (
                             <span className="shrink-0 text-[10px] font-semibold tabular-nums text-accent-bright">
@@ -896,6 +953,17 @@ export function GamesModule({
           setModalDefaultEventId(null);
         }}
       />
+
+      {isAdmin && linkingGuestName !== null && (
+        <LinkGuestModal
+          open={true}
+          groupId={group.id}
+          guestName={linkingGuestName}
+          activeMembers={activeMembers}
+          onLinked={handleGuestLinked}
+          onClose={() => setLinkingGuestName(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={matchToDelete !== null}

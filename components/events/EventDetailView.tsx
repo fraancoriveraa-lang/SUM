@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import {
   formatMatchResultSummary,
+  getTournamentActiveStatusLabel,
   getTournamentChampionName,
+  getTournamentShortTag,
   sortTournaments,
 } from '../../lib/games';
 import {
@@ -113,6 +115,7 @@ export function EventDetailView({ eventId }: { eventId: string }) {
     secretSantas,
     gameMatches,
     tournaments,
+    tournamentMatches,
     onEventCreated,
     reload,
     setError,
@@ -726,6 +729,11 @@ export function EventDetailView({ eventId }: { eventId: string }) {
             {eventTournaments.map((t) => {
               const champ = getTournamentChampionName(t, memberById);
               const tDate = formatEventDateRange(t.played_at, null);
+              const tTag = getTournamentShortTag(t);
+              const tActiveLabel = getTournamentActiveStatusLabel(
+                t,
+                tournamentMatches
+              );
               return (
                 <li key={t.id}>
                   <Link
@@ -744,10 +752,11 @@ export function EventDetailView({ eventId }: { eventId: string }) {
                     </div>
                     <p className="mt-0.5 truncate text-xs text-text-muted">
                       <span>{t.game_name}</span>
+                      {tTag ? ` · ${tTag}` : ''}
                       {' · '}
                       {t.status === 'active' ? (
                         <span className="font-medium text-accent-bright">
-                          En curso
+                          {tActiveLabel}
                         </span>
                       ) : champ ? (
                         <span className="font-medium text-text">

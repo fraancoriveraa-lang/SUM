@@ -291,7 +291,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
         supabase
           .from('tournaments')
           .select(
-            'id, group_id, event_id, name, game_name, game_key, mode, entry_type, status, seeding, bracket_style, has_third_place, grand_final_reset, bracket_size, total_rounds, entrants, champion_entrant_id, played_at, note, created_by_member_id, created_by_user_id, created_by_name, created_at, updated_at'
+            'id, group_id, event_id, name, game_name, game_key, mode, entry_type, status, seeding, bracket_style, has_third_place, grand_final_reset, format_settings, current_stage, standings, bracket_size, total_rounds, entrants, champion_entrant_id, played_at, note, created_by_member_id, created_by_user_id, created_by_name, created_at, updated_at'
           )
           .eq('group_id', id)
           .order('played_at', { ascending: false })
@@ -457,6 +457,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
 
     if (tournamentsRes.error) {
       if (
+        isMissingSchemaError(tournamentsRes.error, 'format_settings') ||
+        isMissingSchemaError(tournamentsRes.error, 'current_stage') ||
+        isMissingSchemaError(tournamentsRes.error, 'standings') ||
         isMissingSchemaError(tournamentsRes.error, 'created_by_member_id') ||
         isMissingSchemaError(tournamentsRes.error, 'bracket_style') ||
         isMissingSchemaError(tournamentsRes.error, 'has_third_place') ||
@@ -485,6 +488,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
               | 'bracket_style'
               | 'has_third_place'
               | 'grand_final_reset'
+              | 'format_settings'
+              | 'current_stage'
+              | 'standings'
             >[]
           ).map((t) => ({
             ...t,
@@ -492,6 +498,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
             bracket_style: 'single',
             has_third_place: false,
             grand_final_reset: true,
+            format_settings: {},
+            current_stage: 'main',
+            standings: null,
           }));
         }
       } else if (isMissingSchemaError(tournamentsRes.error, 'tournaments')) {
@@ -507,6 +516,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
           bracket_style: t.bracket_style ?? 'single',
           has_third_place: Boolean(t.has_third_place),
           grand_final_reset: t.grand_final_reset ?? true,
+          format_settings: t.format_settings ?? {},
+          current_stage: t.current_stage ?? 'main',
+          standings: t.standings ?? null,
         })
       );
     }
@@ -519,22 +531,97 @@ export function GroupShell({ children }: { children: ReactNode }) {
       setTournamentsUnavailable(false);
       setTournaments(loadedTournaments);
 
-      const bracketIds = loadedTournaments
-        .filter((t) => t.mode === 'bracket')
+      const matchBearingIds = loadedTournaments
+        .filter(
+          (t) =>
+            t.mode === 'bracket' || t.mode === 'league' || t.mode === 'swiss'
+        )
         .map((t) => t.id);
 
-      if (bracketIds.length > 0) {
+      if (matchBearingIds.length > 0) {
         const { data: tmData, error: tmError } = await supabase
           .from('tournament_matches')
           .select(
-            'id, tournament_id, group_id, bracket_side, round, match_index, entrant_a_id, entrant_b_id, slot_a_is_bye, slot_b_is_bye, score_a, score_b, winner_entrant_id, is_bye, status, updated_at'
+            'id, tournament_id, group_id, bracket_side, round, match_index, entrant_a_id, entrant_b_id, slot_a_is_bye, slot_b_is_bye, score_a, score_b, best_of, winner_entrant_id, is_bye, is_draw, status, updated_at'
           )
-          .in('tournament_id', bracketIds)
+          .in('tournament_id', matchBearingIds)
           .order('round', { ascending: true })
           .order('match_index', { ascending: true });
 
         if (tmError) {
-          if (
+          if (isMissingSchemaError(tmError, 'best_of')) {
+            const { data: v14TmData, error: v14TmError } = await supabase
+              .from('tournament_matches')
+              .select(
+                'id, tournament_id, group_id, bracket_side, round, match_index, entrant_a_id, entrant_b_id, slot_a_is_bye, slot_b_is_bye, score_a, score_b, winner_entrant_id, is_bye, is_draw, status, updated_at'
+              )
+              .in('tournament_id', matchBearingIds)
+              .order('round', { ascending: true })
+              .order('match_index', { ascending: true });
+
+            if (!v14TmError) {
+              setTournamentMatches(
+                (
+                  (v14TmData ?? []) as Omit<TournamentMatch, 'best_of'>[]
+                ).map((m) => ({
+                  ...m,
+                  bracket_side: m.bracket_side ?? 'winners',
+                  slot_a_is_bye: Boolean(m.slot_a_is_bye),
+                  slot_b_is_bye: Boolean(m.slot_b_is_bye),
+                  is_draw: Boolean(m.is_draw),
+                  best_of: null,
+                }))
+              );
+            } else if (
+              isMissingSchemaError(v14TmError, 'is_draw') ||
+              isMissingSchemaError(v14TmError, 'bracket_side') ||
+              isMissingSchemaError(v14TmError, 'slot_a_is_bye') ||
+              isMissingSchemaError(v14TmError, 'slot_b_is_bye')
+            ) {
+              const { data: fallbackTmData, error: fallbackTmError } =
+                await supabase
+                  .from('tournament_matches')
+                  .select(
+                    'id, tournament_id, group_id, round, match_index, entrant_a_id, entrant_b_id, score_a, score_b, winner_entrant_id, is_bye, status, updated_at'
+                  )
+                  .in('tournament_id', matchBearingIds)
+                  .order('round', { ascending: true })
+                  .order('match_index', { ascending: true });
+
+              if (fallbackTmError) {
+                if (isMissingSchemaError(fallbackTmError, 'tournament_matches')) {
+                  setTournamentMatches([]);
+                } else {
+                  throw fallbackTmError;
+                }
+              } else {
+                setTournamentMatches(
+                  (
+                    (fallbackTmData ?? []) as Omit<
+                      TournamentMatch,
+                      | 'bracket_side'
+                      | 'slot_a_is_bye'
+                      | 'slot_b_is_bye'
+                      | 'is_draw'
+                      | 'best_of'
+                    >[]
+                  ).map((m) => ({
+                    ...m,
+                    bracket_side: 'winners',
+                    slot_a_is_bye: m.is_bye && m.entrant_a_id === null,
+                    slot_b_is_bye: m.is_bye && m.entrant_b_id === null,
+                    is_draw: false,
+                    best_of: null,
+                  }))
+                );
+              }
+            } else if (isMissingSchemaError(v14TmError, 'tournament_matches')) {
+              setTournamentMatches([]);
+            } else {
+              throw v14TmError;
+            }
+          } else if (
+            isMissingSchemaError(tmError, 'is_draw') ||
             isMissingSchemaError(tmError, 'bracket_side') ||
             isMissingSchemaError(tmError, 'slot_a_is_bye') ||
             isMissingSchemaError(tmError, 'slot_b_is_bye')
@@ -545,7 +632,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
                 .select(
                   'id, tournament_id, group_id, round, match_index, entrant_a_id, entrant_b_id, score_a, score_b, winner_entrant_id, is_bye, status, updated_at'
                 )
-                .in('tournament_id', bracketIds)
+                .in('tournament_id', matchBearingIds)
                 .order('round', { ascending: true })
                 .order('match_index', { ascending: true });
 
@@ -560,13 +647,19 @@ export function GroupShell({ children }: { children: ReactNode }) {
                 (
                   (fallbackTmData ?? []) as Omit<
                     TournamentMatch,
-                    'bracket_side' | 'slot_a_is_bye' | 'slot_b_is_bye'
+                    | 'bracket_side'
+                    | 'slot_a_is_bye'
+                    | 'slot_b_is_bye'
+                    | 'is_draw'
+                    | 'best_of'
                   >[]
                 ).map((m) => ({
                   ...m,
                   bracket_side: 'winners',
                   slot_a_is_bye: m.is_bye && m.entrant_a_id === null,
                   slot_b_is_bye: m.is_bye && m.entrant_b_id === null,
+                  is_draw: false,
+                  best_of: null,
                 }))
               );
             }
@@ -582,6 +675,8 @@ export function GroupShell({ children }: { children: ReactNode }) {
               bracket_side: m.bracket_side ?? 'winners',
               slot_a_is_bye: Boolean(m.slot_a_is_bye),
               slot_b_is_bye: Boolean(m.slot_b_is_bye),
+              is_draw: Boolean(m.is_draw),
+              best_of: m.best_of ?? null,
             }))
           );
         }
@@ -784,6 +879,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
       bracket_style: updated.bracket_style ?? 'single',
       has_third_place: Boolean(updated.has_third_place),
       grand_final_reset: updated.grand_final_reset ?? true,
+      format_settings: updated.format_settings ?? {},
+      current_stage: updated.current_stage ?? 'main',
+      standings: updated.standings ?? null,
     };
     setTournamentsUnavailable(false);
     setTournaments((prev) => [

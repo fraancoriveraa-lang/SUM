@@ -25,11 +25,14 @@ import type {
   GameMatchPlayer,
   GroupEvent,
   Member,
+  SwissMode,
   Tournament,
   TournamentBracketStyle,
   TournamentEntryType,
+  TournamentFormatSettings,
   TournamentMode,
   TournamentSeeding,
+  TournamentSeriesBestOf,
 } from '../../lib/types';
 import { getErrorMessage } from '../../lib/utils';
 import { MemberAvatar } from '../ui/MemberAvatar';
@@ -59,7 +62,15 @@ type ManualPair = {
   b: string;
 };
 
-function buildInitialManualPairs(
+const FORMAT_TABS: { id: TournamentMode; label: string }[] = [
+  { id: 'bracket', label: 'Eliminación' },
+  { id: 'league', label: 'Liga' },
+  { id: 'swiss', label: 'Suizo' },
+  { id: 'ranking', label: 'Ranking' },
+  { id: 'quick', label: 'Solo campeón' },
+];
+
+function buildInitialBracketPairs(
   entrantIds: string[],
   bracketSize: 2 | 4 | 8 | 16
 ): ManualPair[] {
@@ -86,6 +97,17 @@ function buildInitialManualPairs(
         b: entrantIds[cursor++] ?? '',
       });
     }
+  }
+  return next;
+}
+
+function buildInitialSwissPairs(entrantIds: string[]): ManualPair[] {
+  const next: ManualPair[] = [];
+  for (let i = 0; i < entrantIds.length; i += 2) {
+    next.push({
+      a: entrantIds[i] ?? '',
+      b: entrantIds[i + 1] ?? '',
+    });
   }
   return next;
 }
@@ -149,10 +171,37 @@ export function CreateTournamentModal({
   const [gameName, setGameName] = useState('');
   const [entryType, setEntryType] = useState<TournamentEntryType>('solo');
   const [seeding, setSeeding] = useState<TournamentSeeding>('random');
+
+  // Eliminación
   const [bracketStyle, setBracketStyle] =
     useState<TournamentBracketStyle>('single');
   const [hasThirdPlace, setHasThirdPlace] = useState(false);
   const [grandFinalReset, setGrandFinalReset] = useState(true);
+
+  // Liga
+  const [leagueLegs, setLeagueLegs] = useState<1 | 2>(1);
+  const [leagueAllowDraws, setLeagueAllowDraws] = useState(true);
+
+  // Suizo
+  const [swissMode, setSwissMode] = useState<SwissMode>('worlds');
+  const [swissWinsAdv, setSwissWinsAdv] = useState(2);
+  const [swissLossesElim, setSwissLossesElim] = useState(2);
+  const [swissWorldsTouched, setSwissWorldsTouched] = useState(false);
+  const [swissTotalRounds, setSwissTotalRounds] = useState(3);
+  const [swissRoundsTouched, setSwissRoundsTouched] = useState(false);
+  const [swissAllowDraws, setSwissAllowDraws] = useState(false);
+  const [swissPlayoffSize, setSwissPlayoffSize] = useState<0 | 2 | 4 | 8>(0);
+  const [swissThirdPlace, setSwissThirdPlace] = useState(false);
+
+  // Ranking único
+  const [showScoreLabel, setShowScoreLabel] = useState(false);
+  const [scoreLabel, setScoreLabel] = useState('');
+
+  // Serie por defecto (Eliminación, Liga y Suizo)
+  const [defaultBestOf, setDefaultBestOf] =
+    useState<TournamentSeriesBestOf>(1);
+
+  // Metadata común
   const [playedAt, setPlayedAt] = useState(getTodayLocalISO());
   const [eventId, setEventId] = useState('');
   const [note, setNote] = useState('');
@@ -170,7 +219,6 @@ export function CreateTournamentModal({
   const [manualTouched, setManualTouched] = useState(false);
   const [championEntrantId, setChampionEntrantId] = useState('');
 
-  // Snapshot inicial para detectar isDirty
   const [initialDefaults, setInitialDefaults] = useState<{
     activeIds: string[];
     playedAt: string;
@@ -196,6 +244,12 @@ export function CreateTournamentModal({
         ? defaultEventId
         : '';
     const today = getTodayLocalISO();
+    const n = activeIds.length;
+    const defaultWorldsK = n >= 12 ? 3 : 2;
+    const defaultFixedRounds = Math.min(
+      10,
+      Math.max(2, Math.min(Math.max(2, n - 1), Math.ceil(Math.log2(Math.max(4, n)))))
+    );
 
     setMode('bracket');
     setName('');
@@ -205,6 +259,20 @@ export function CreateTournamentModal({
     setBracketStyle('single');
     setHasThirdPlace(false);
     setGrandFinalReset(true);
+    setLeagueLegs(1);
+    setLeagueAllowDraws(true);
+    setSwissMode('worlds');
+    setSwissWinsAdv(defaultWorldsK);
+    setSwissLossesElim(defaultWorldsK);
+    setSwissWorldsTouched(false);
+    setSwissTotalRounds(defaultFixedRounds);
+    setSwissRoundsTouched(false);
+    setSwissAllowDraws(false);
+    setSwissPlayoffSize(0);
+    setSwissThirdPlace(false);
+    setShowScoreLabel(false);
+    setScoreLabel('');
+    setDefaultBestOf(1);
     setPlayedAt(today);
     setEventId(validDefaultEvent);
     setNote('');
@@ -281,7 +349,10 @@ export function CreateTournamentModal({
   const teamDuplicateInfo = useMemo(() => {
     const counts = new Map<string, { displayName: string; count: number }>();
     if (entryType !== 'team') {
-      return { counts, repeated: [] as { key: string; displayName: string; count: number }[] };
+      return {
+        counts,
+        repeated: [] as { key: string; displayName: string; count: number }[],
+      };
     }
 
     for (const team of teams) {
@@ -309,23 +380,59 @@ export function CreateTournamentModal({
     return { counts, repeated };
   }, [entryType, teams]);
 
+  const entrantCount = builtEntrants.length;
   const bracketSize = useMemo(
-    () => calculateBracketSize(Math.max(2, builtEntrants.length)),
-    [builtEntrants.length]
+    () => calculateBracketSize(Math.max(2, entrantCount)),
+    [entrantCount]
   );
-  const round1MatchCount = bracketSize / 2;
+  const round1MatchCount =
+    mode === 'swiss' ? Math.ceil(entrantCount / 2) : bracketSize / 2;
+
+  const maxFixedSwissRounds = Math.min(10, Math.max(2, entrantCount - 1));
+
+  // Ajustar defaults inteligentes de Suizo cuando cambia la cantidad de participantes
+  useEffect(() => {
+    if (mode !== 'swiss') return;
+    if (!swissWorldsTouched) {
+      const k = entrantCount >= 12 ? 3 : 2;
+      setSwissWinsAdv(k);
+      setSwissLossesElim(k);
+    }
+    if (!swissRoundsTouched) {
+      const suggested = Math.min(
+        maxFixedSwissRounds,
+        Math.max(2, Math.ceil(Math.log2(Math.max(4, entrantCount))))
+      );
+      setSwissTotalRounds(suggested);
+    } else if (swissTotalRounds > maxFixedSwissRounds) {
+      setSwissTotalRounds(maxFixedSwissRounds);
+    }
+    if (swissPlayoffSize > entrantCount) {
+      setSwissPlayoffSize(0);
+      setSwissThirdPlace(false);
+    }
+  }, [
+    mode,
+    entrantCount,
+    swissWorldsTouched,
+    swissRoundsTouched,
+    maxFixedSwissRounds,
+    swissTotalRounds,
+    swissPlayoffSize,
+  ]);
 
   // Apagar 3° puesto automáticamente si baja a < 4 participantes
   useEffect(() => {
-    if (hasThirdPlace && builtEntrants.length < 4) {
+    if (hasThirdPlace && entrantCount < 4) {
       setHasThirdPlace(false);
     }
-  }, [hasThirdPlace, builtEntrants.length]);
+  }, [hasThirdPlace, entrantCount]);
 
-  // Sincronizar manualPairs cuando cambia la cantidad o los entrants en modo manual
+  // Sincronizar manualPairs para Eliminación y Suizo
   useEffect(() => {
-    if (mode !== 'bracket' || seeding !== 'manual') return;
-    if (builtEntrants.length < 2 || builtEntrants.length > 16) {
+    if ((mode !== 'bracket' && mode !== 'swiss') || seeding !== 'manual') return;
+    const minNeeded = mode === 'swiss' ? 4 : 2;
+    if (entrantCount < minNeeded || entrantCount > 16) {
       setManualPairs([]);
       return;
     }
@@ -335,7 +442,7 @@ export function CreateTournamentModal({
 
     setManualPairs((prev) => {
       const sameLength = prev.length === round1MatchCount;
-      const allValidAndComplete =
+      const allValid =
         sameLength &&
         (() => {
           const used = new Set<string>();
@@ -349,15 +456,13 @@ export function CreateTournamentModal({
               used.add(p.b);
             }
           }
-          // Mantener el estado del usuario aunque haya dejado un BYE vs BYE o un faltante
-          // siempre que todos los IDs presentes sigan existiendo en builtEntrants
           return used.size > 0;
         })();
 
-      if (allValidAndComplete && manualTouched) return prev;
+      if (allValid && manualTouched) return prev;
 
       const fullyValid =
-        allValidAndComplete &&
+        allValid &&
         prev.every((p) => Boolean(p.a || p.b)) &&
         (() => {
           const used = new Set<string>();
@@ -370,12 +475,15 @@ export function CreateTournamentModal({
 
       if (fullyValid) return prev;
 
-      return buildInitialManualPairs(ids, bracketSize);
+      return mode === 'swiss'
+        ? buildInitialSwissPairs(ids)
+        : buildInitialBracketPairs(ids, bracketSize);
     });
   }, [
     mode,
     seeding,
     builtEntrants,
+    entrantCount,
     bracketSize,
     round1MatchCount,
     manualTouched,
@@ -405,6 +513,8 @@ export function CreateTournamentModal({
     if (bracketStyle !== 'single') return true;
     if (hasThirdPlace) return true;
     if (!grandFinalReset) return true;
+    if (showScoreLabel || scoreLabel.trim().length > 0) return true;
+    if (defaultBestOf !== 1) return true;
     if (playedAt !== initialDefaults.playedAt) return true;
     if (eventId !== initialDefaults.eventId) return true;
     if (manualTouched) return true;
@@ -437,6 +547,9 @@ export function CreateTournamentModal({
     bracketStyle,
     hasThirdPlace,
     grandFinalReset,
+    showScoreLabel,
+    scoreLabel,
+    defaultBestOf,
     playedAt,
     eventId,
     manualTouched,
@@ -471,30 +584,39 @@ export function CreateTournamentModal({
   }, [open, submitting, confirmDiscardOpen, requestClose]);
 
   const manualValidationIssue = useMemo(() => {
-    if (
-      mode !== 'bracket' ||
-      seeding !== 'manual' ||
-      builtEntrants.length < 2 ||
-      builtEntrants.length > 16
-    ) {
+    if ((mode !== 'bracket' && mode !== 'swiss') || seeding !== 'manual') {
+      return null;
+    }
+    const minNeeded = mode === 'swiss' ? 4 : 2;
+    if (entrantCount < minNeeded || entrantCount > 16) {
       return null;
     }
     const seen = new Set<string>();
+    let singleEmpty = 0;
     for (const pair of manualPairs) {
       if (!pair.a && !pair.b) {
         return 'Un cruce no puede quedar sin participantes de los dos lados.';
       }
+      if (!pair.a || !pair.b) singleEmpty += 1;
       if (pair.a) seen.add(pair.a);
       if (pair.b) seen.add(pair.b);
     }
-    const missing = builtEntrants.length - seen.size;
+    const missing = entrantCount - seen.size;
     if (missing > 0) {
       return missing === 1
         ? 'Falta ubicar 1 participante en Ronda 1.'
         : `Faltan ubicar ${missing} participantes en Ronda 1.`;
     }
+    if (mode === 'swiss') {
+      if (entrantCount % 2 === 0 && singleEmpty > 0) {
+        return 'Con cantidad par todos los cruces deben tener dos lados.';
+      }
+      if (entrantCount % 2 === 1 && singleEmpty !== 1) {
+        return 'Debe quedar exactamente un pase libre.';
+      }
+    }
     return null;
-  }, [mode, seeding, builtEntrants, manualPairs]);
+  }, [mode, seeding, entrantCount, manualPairs]);
 
   if (!open || !mounted || typeof document === 'undefined') {
     return null;
@@ -527,7 +649,7 @@ export function CreateTournamentModal({
   }
 
   function handleAddTeam() {
-    const limit = mode === 'bracket' ? 16 : 32;
+    const limit = mode === 'quick' || mode === 'ranking' ? 32 : 16;
     if (teams.length >= limit) return;
     setTeams((prev) => [
       ...prev,
@@ -635,7 +757,6 @@ export function CreateTournamentModal({
       const next = prev.map((p) => ({ ...p }));
 
       if (newValue !== '') {
-        // Si newValue ya estaba ubicado en otro slot, intercambiar con oldValue
         for (let i = 0; i < next.length; i++) {
           if (!(i === pairIndex && side === 'a') && next[i].a === newValue) {
             next[i].a = oldValue;
@@ -671,26 +792,39 @@ export function CreateTournamentModal({
 
     if (mode === 'bracket') {
       if (bracketStyle === 'double') {
-        if (builtEntrants.length < 4 || builtEntrants.length > 16) {
-          setError(
-            'La doble eliminación requiere entre 4 y 16 participantes.'
-          );
+        if (entrantCount < 4 || entrantCount > 16) {
+          setError('La doble eliminación requiere entre 4 y 16 participantes.');
           return;
         }
       } else {
-        if (builtEntrants.length < 2 || builtEntrants.length > 16) {
+        if (entrantCount < 2 || entrantCount > 16) {
           setError('Un torneo con llave requiere entre 2 y 16 participantes.');
           return;
         }
-        if (hasThirdPlace && builtEntrants.length < 4) {
+        if (hasThirdPlace && entrantCount < 4) {
           setError(
             'El partido por el 3° puesto requiere al menos 4 participantes.'
           );
           return;
         }
       }
+    } else if (mode === 'league') {
+      if (entrantCount < 3 || entrantCount > 16) {
+        setError('Una liga requiere entre 3 y 16 participantes.');
+        return;
+      }
+    } else if (mode === 'swiss') {
+      if (entrantCount < 4 || entrantCount > 16) {
+        setError('Un torneo suizo requiere entre 4 y 16 participantes.');
+        return;
+      }
+    } else if (mode === 'ranking') {
+      if (entrantCount < 2 || entrantCount > 32) {
+        setError('Un ranking único requiere entre 2 y 32 participantes.');
+        return;
+      }
     } else {
-      if (builtEntrants.length < 1 || builtEntrants.length > 32) {
+      if (entrantCount < 1 || entrantCount > 32) {
         setError('Agrega al menos 1 participante para elegir al campeón.');
         return;
       }
@@ -701,40 +835,53 @@ export function CreateTournamentModal({
     }
 
     let pairsPayload: { a: string | null; b: string | null }[] | null = null;
-    if (mode === 'bracket' && seeding === 'manual') {
-      const seen = new Set<string>();
-      for (const pair of manualPairs) {
-        const a = pair.a || null;
-        const b = pair.b || null;
-        if (!a && !b) {
-          setError(
-            'Un cruce no puede quedar sin participantes de los dos lados.'
-          );
-          return;
-        }
-        if (a) {
-          if (seen.has(a)) {
-            setError('No puedes repetir participantes en Ronda 1.');
-            return;
-          }
-          seen.add(a);
-        }
-        if (b) {
-          if (seen.has(b)) {
-            setError('No puedes repetir participantes en Ronda 1.');
-            return;
-          }
-          seen.add(b);
-        }
-      }
-      if (seen.size !== builtEntrants.length) {
-        setError('Ubica todos los participantes en Ronda 1.');
+    if ((mode === 'bracket' || mode === 'swiss') && seeding === 'manual') {
+      if (manualValidationIssue) {
+        setError(manualValidationIssue);
         return;
       }
       pairsPayload = manualPairs.map((p) => ({
         a: p.a || null,
         b: p.b || null,
       }));
+    }
+
+    let formatSettings: TournamentFormatSettings = {};
+    if (mode === 'bracket') {
+      formatSettings = {
+        default_best_of: defaultBestOf,
+      };
+    } else if (mode === 'league') {
+      formatSettings = {
+        legs: leagueLegs,
+        allow_draws: leagueAllowDraws,
+        default_best_of: defaultBestOf,
+      };
+    } else if (mode === 'swiss') {
+      formatSettings =
+        swissMode === 'worlds'
+          ? {
+              swiss_mode: 'worlds',
+              wins_to_advance: swissWinsAdv,
+              losses_to_eliminate: swissLossesElim,
+              allow_draws: swissAllowDraws,
+              playoff_size: swissPlayoffSize,
+              has_third_place: swissPlayoffSize >= 4 && swissThirdPlace,
+              default_best_of: defaultBestOf,
+            }
+          : {
+              swiss_mode: 'fixed',
+              total_rounds: swissTotalRounds,
+              allow_draws: swissAllowDraws,
+              playoff_size: swissPlayoffSize,
+              has_third_place: swissPlayoffSize >= 4 && swissThirdPlace,
+              default_best_of: defaultBestOf,
+            };
+    } else if (mode === 'ranking') {
+      formatSettings = {
+        show_score_label: showScoreLabel,
+        score_label: showScoreLabel ? scoreLabel.trim() || null : null,
+      };
     }
 
     try {
@@ -755,7 +902,7 @@ export function CreateTournamentModal({
       const effectiveThirdPlace =
         mode === 'bracket' &&
         effectiveBracketStyle === 'single' &&
-        builtEntrants.length >= 4 &&
+        entrantCount >= 4 &&
         hasThirdPlace;
       const effectiveGrandFinalReset =
         mode === 'bracket' &&
@@ -772,7 +919,8 @@ export function CreateTournamentModal({
           p_entry_type: entryType,
           p_entrants: entrantsPayload,
           p_played_at: playedAt || getTodayLocalISO(),
-          p_seeding: mode === 'bracket' ? seeding : 'manual',
+          p_seeding:
+            mode === 'quick' || mode === 'ranking' ? 'manual' : seeding,
           p_round1_pairs: pairsPayload,
           p_champion_entrant_id: mode === 'quick' ? championEntrantId : null,
           p_note: note.trim() || null,
@@ -780,6 +928,8 @@ export function CreateTournamentModal({
           p_bracket_style: effectiveBracketStyle,
           p_has_third_place: effectiveThirdPlace,
           p_grand_final_reset: effectiveGrandFinalReset,
+          p_format_settings: formatSettings,
+          p_standings: null,
         }
       );
 
@@ -793,7 +943,10 @@ export function CreateTournamentModal({
     }
   }
 
-  const canUseThirdPlace = builtEntrants.length >= 4;
+  const canUseThirdPlace = entrantCount >= 4;
+  const availablePlayoffOptions: (0 | 2 | 4 | 8)[] = (
+    [0, 2, 4, 8] as const
+  ).filter((size) => size === 0 || size <= Math.max(4, entrantCount));
 
   return createPortal(
     <div
@@ -863,44 +1016,40 @@ export function CreateTournamentModal({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Modo: Con llave | Solo campeón */}
-          <div
-            role="tablist"
-            aria-label="Modo de torneo"
-            className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg/70 p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'bracket'}
-              onClick={() => {
-                setError(null);
-                setMode('bracket');
-              }}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                mode === 'bracket'
-                  ? 'border-border bg-surface-elevated text-text'
-                  : 'border-transparent text-text-muted hover:text-text'
-              }`}
+          {/* Selector de formato */}
+          <div>
+            <span className="mb-1.5 block text-xs text-text-muted">
+              Formato
+            </span>
+            <div
+              role="tablist"
+              aria-label="Formato de torneo"
+              className="flex flex-wrap gap-1.5"
             >
-              Con llave
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'quick'}
-              onClick={() => {
-                setError(null);
-                setMode('quick');
-              }}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                mode === 'quick'
-                  ? 'border-border bg-surface-elevated text-text'
-                  : 'border-transparent text-text-muted hover:text-text'
-              }`}
-            >
-              Solo campeón
-            </button>
+              {FORMAT_TABS.map((tab) => {
+                const active = mode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      setError(null);
+                      setMode(tab.id);
+                      setManualTouched(false);
+                    }}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? 'border-accent-bright/70 bg-surface-elevated text-text'
+                        : 'border-border/70 bg-bg/60 text-text-muted hover:text-text'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Nombre */}
@@ -1013,7 +1162,7 @@ export function CreateTournamentModal({
             <div>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="text-xs tabular-nums text-text-muted">
-                  Participantes ({builtEntrants.length})
+                  Participantes ({entrantCount})
                 </span>
                 {hasArchivedMembers && (
                   <button
@@ -1120,7 +1269,7 @@ export function CreateTournamentModal({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs tabular-nums text-text-muted">
-                  Equipos ({builtEntrants.length})
+                  Equipos ({entrantCount})
                 </span>
                 {hasArchivedMembers && (
                   <button
@@ -1304,10 +1453,12 @@ export function CreateTournamentModal({
             </div>
           )}
 
-          {/* Seeding (solo modo bracket) */}
-          {mode === 'bracket' && (
+          {/* Cruces / Ronda 1 (Eliminación y Suizo) */}
+          {(mode === 'bracket' || mode === 'swiss') && (
             <div className="space-y-2.5">
-              <span className="block text-xs text-text-muted">Cruces</span>
+              <span className="block text-xs text-text-muted">
+                {mode === 'swiss' ? 'Ronda 1' : 'Cruces'}
+              </span>
               <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg/70 p-1">
                 <button
                   type="button"
@@ -1334,15 +1485,16 @@ export function CreateTournamentModal({
               </div>
 
               {seeding === 'manual' &&
-                builtEntrants.length >= 2 &&
-                builtEntrants.length <= 16 && (
+                entrantCount >= (mode === 'swiss' ? 4 : 2) &&
+                entrantCount <= 16 && (
                   <div className="space-y-2 rounded-xl border border-border bg-bg/60 p-3">
                     <p className="text-[11px] text-text-muted">
-                      Ronda 1 · Llave de {bracketSize}
+                      {mode === 'swiss'
+                        ? `Ronda 1 · ${entrantCount} participantes`
+                        : `Ronda 1 · Llave de ${bracketSize}`}
                     </p>
                     {manualPairs.map((pair, idx) => {
-                      const isDirectPass =
-                        Boolean(pair.a) !== Boolean(pair.b);
+                      const isDirectPass = Boolean(pair.a) !== Boolean(pair.b);
                       return (
                         <div key={idx}>
                           <div className="flex items-center gap-1.5 text-xs">
@@ -1354,7 +1506,11 @@ export function CreateTournamentModal({
                               }
                               className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none"
                             >
-                              <option value="">Sin rival (pasa directo)</option>
+                              <option value="">
+                                {mode === 'swiss'
+                                  ? 'Libre (+1 victoria)'
+                                  : 'Sin rival (pasa directo)'}
+                              </option>
                               {builtEntrants.map((ent) => (
                                 <option key={ent.id} value={ent.id}>
                                   {ent.displayLabel}
@@ -1372,7 +1528,11 @@ export function CreateTournamentModal({
                               }
                               className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none"
                             >
-                              <option value="">Sin rival (pasa directo)</option>
+                              <option value="">
+                                {mode === 'swiss'
+                                  ? 'Libre (+1 victoria)'
+                                  : 'Sin rival (pasa directo)'}
+                              </option>
                               {builtEntrants.map((ent) => (
                                 <option key={ent.id} value={ent.id}>
                                   {ent.displayLabel}
@@ -1382,7 +1542,9 @@ export function CreateTournamentModal({
                           </div>
                           {isDirectPass && (
                             <p className="mt-1 text-[10px] text-text-muted">
-                              Pasa directo a la siguiente ronda.
+                              {mode === 'swiss'
+                                ? 'Arranca con +1 victoria (fecha libre).'
+                                : 'Pasa directo a la siguiente ronda.'}
                             </p>
                           )}
                         </div>
@@ -1396,6 +1558,13 @@ export function CreateTournamentModal({
                   </div>
                 )}
             </div>
+          )}
+
+          {/* Aclaración breve en Ranking */}
+          {mode === 'ranking' && (
+            <p className="text-xs text-text-muted">
+              Ordenás las posiciones desde la pantalla del torneo.
+            </p>
           )}
 
           {/* Campeón (solo modo quick) */}
@@ -1422,8 +1591,9 @@ export function CreateTournamentModal({
             </div>
           )}
 
-          {/* Caja única agrupada para Formato de llave, 3° puesto / Reset, Fecha, Evento y Nota */}
+          {/* Caja única agrupada de opciones de formato + Fecha, Evento y Nota */}
           <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-bg/60">
+            {/* Opciones de Eliminación */}
             {mode === 'bracket' && (
               <>
                 <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
@@ -1431,7 +1601,7 @@ export function CreateTournamentModal({
                     <span className="block text-xs font-medium text-text">
                       Formato de llave
                     </span>
-                    {bracketStyle === 'double' && builtEntrants.length < 4 && (
+                    {bracketStyle === 'double' && entrantCount < 4 && (
                       <span className="block text-[10px] text-negative">
                         Requiere al menos 4 participantes
                       </span>
@@ -1549,6 +1719,408 @@ export function CreateTournamentModal({
               </>
             )}
 
+            {/* Opciones de Liga */}
+            {mode === 'league' && (
+              <>
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">Vueltas</span>
+                  <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setLeagueLegs(1)}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        leagueLegs === 1
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Solo ida
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLeagueLegs(2)}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        leagueLegs === 2
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Ida y vuelta
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">
+                    Permitir empates
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={leagueAllowDraws}
+                    aria-label="Permitir empates"
+                    onClick={() => setLeagueAllowDraws((prev) => !prev)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                      leagueAllowDraws
+                        ? 'border-accent bg-accent'
+                        : 'border-border bg-surface-elevated'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-text transition-transform ${
+                        leagueAllowDraws ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">Fixture</span>
+                  <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setSeeding('random')}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        seeding === 'random'
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Sortear orden
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSeeding('manual')}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        seeding === 'manual'
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Orden manual
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Opciones de Suizo */}
+            {mode === 'swiss' && (
+              <>
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">
+                    Modalidad
+                  </span>
+                  <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSwissMode('worlds');
+                        setSwissAllowDraws(false);
+                      }}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        swissMode === 'worlds'
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Estilo Worlds
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSwissMode('fixed');
+                        setSwissAllowDraws(true);
+                      }}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        swissMode === 'fixed'
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      Rondas fijas
+                    </button>
+                  </div>
+                </div>
+
+                {swissMode === 'worlds' ? (
+                  <>
+                    <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                      <span className="text-xs font-medium text-text">
+                        Victorias para clasificar
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={swissWinsAdv <= 2}
+                          onClick={() => {
+                            setSwissWorldsTouched(true);
+                            setSwissWinsAdv((v) => Math.max(2, v - 1));
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <span className="w-5 text-center text-xs font-bold tabular-nums text-text">
+                          {swissWinsAdv}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={swissWinsAdv >= 4}
+                          onClick={() => {
+                            setSwissWorldsTouched(true);
+                            setSwissWinsAdv((v) => Math.min(4, v + 1));
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                      <span className="text-xs font-medium text-text">
+                        Derrotas para eliminar
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={swissLossesElim <= 2}
+                          onClick={() => {
+                            setSwissWorldsTouched(true);
+                            setSwissLossesElim((v) => Math.max(2, v - 1));
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <span className="w-5 text-center text-xs font-bold tabular-nums text-text">
+                          {swissLossesElim}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={swissLossesElim >= 4}
+                          onClick={() => {
+                            setSwissWorldsTouched(true);
+                            setSwissLossesElim((v) => Math.min(4, v + 1));
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                    <div>
+                      <span className="block text-xs font-medium text-text">
+                        Rondas
+                      </span>
+                      <span className="block text-[10px] tabular-nums text-text-muted">
+                        2 a {maxFixedSwissRounds}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={swissTotalRounds <= 2}
+                        onClick={() => {
+                          setSwissRoundsTouched(true);
+                          setSwissTotalRounds((v) => Math.max(2, v - 1));
+                        }}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text disabled:opacity-40"
+                      >
+                        −
+                      </button>
+                      <span className="w-5 text-center text-xs font-bold tabular-nums text-text">
+                        {swissTotalRounds}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={swissTotalRounds >= maxFixedSwissRounds}
+                        onClick={() => {
+                          setSwissRoundsTouched(true);
+                          setSwissTotalRounds((v) =>
+                            Math.min(maxFixedSwissRounds, v + 1)
+                          );
+                        }}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text disabled:opacity-40"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">
+                    Permitir empates
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={swissAllowDraws}
+                    aria-label="Permitir empates en suizo"
+                    onClick={() => setSwissAllowDraws((prev) => !prev)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                      swissAllowDraws
+                        ? 'border-accent bg-accent'
+                        : 'border-border bg-surface-elevated'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-text transition-transform ${
+                        swissAllowDraws ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <label
+                    htmlFor="swiss-playoff-size"
+                    className="shrink-0 text-xs font-medium text-text"
+                  >
+                    Playoffs al cerrar
+                  </label>
+                  <select
+                    id="swiss-playoff-size"
+                    value={swissPlayoffSize}
+                    onChange={(e) => {
+                      const next = Number(e.target.value) as 0 | 2 | 4 | 8;
+                      setSwissPlayoffSize(next);
+                      if (next < 4) setSwissThirdPlace(false);
+                    }}
+                    className="rounded-lg bg-transparent py-1 pr-1 pl-2 text-right text-xs font-medium text-text focus:outline-none"
+                  >
+                    {availablePlayoffOptions.map((opt) => (
+                      <option
+                        key={opt}
+                        value={opt}
+                        className="bg-surface text-text"
+                      >
+                        {opt === 0 ? 'Ninguno' : `Top ${opt}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {swissPlayoffSize >= 4 && (
+                  <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                    <span className="text-xs font-medium text-text">
+                      Partido por el 3° puesto
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={swissThirdPlace}
+                      aria-label="Partido por el 3° puesto en playoffs"
+                      onClick={() => setSwissThirdPlace((prev) => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                        swissThirdPlace
+                          ? 'border-accent bg-accent'
+                          : 'border-border bg-surface-elevated'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-text transition-transform ${
+                          swissThirdPlace ? 'translate-x-5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Opciones de Ranking único */}
+            {mode === 'ranking' && (
+              <>
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                  <span className="text-xs font-medium text-text">
+                    Mostrar columna de puntaje/nota
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showScoreLabel}
+                    aria-label="Mostrar columna de puntaje o nota"
+                    onClick={() => setShowScoreLabel((prev) => !prev)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+                      showScoreLabel
+                        ? 'border-accent bg-accent'
+                        : 'border-border bg-surface-elevated'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-text transition-transform ${
+                        showScoreLabel ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {showScoreLabel && (
+                  <div className="flex min-h-[46px] items-center justify-between gap-3 px-3.5 py-2">
+                    <label
+                      htmlFor="ranking-score-label"
+                      className="shrink-0 text-xs font-medium text-text"
+                    >
+                      Etiqueta
+                    </label>
+                    <input
+                      id="ranking-score-label"
+                      type="text"
+                      value={scoreLabel}
+                      onChange={(e) => setScoreLabel(e.target.value)}
+                      maxLength={24}
+                      placeholder="Ej. Pts, Tiempo, Fichas"
+                      className="min-w-0 flex-1 bg-transparent py-1 text-right text-xs text-text placeholder:text-text-muted/60 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Serie por defecto (Eliminación, Liga y Suizo) */}
+            {(mode === 'bracket' || mode === 'league' || mode === 'swiss') && (
+              <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2">
+                <span className="text-xs font-medium text-text">
+                  Serie por defecto
+                </span>
+                <div
+                  role="tablist"
+                  aria-label="Serie por defecto"
+                  className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]"
+                >
+                  {(
+                    [
+                      { value: 1 as const, label: 'Único' },
+                      { value: 3 as const, label: 'Bo3' },
+                      { value: 5 as const, label: 'Bo5' },
+                    ]
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={defaultBestOf === opt.value}
+                      onClick={() => setDefaultBestOf(opt.value)}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        defaultBestOf === opt.value
+                          ? 'bg-surface-elevated text-text'
+                          : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Metadata común: Fecha, Evento, Nota */}
             <div className="flex min-h-[46px] items-center justify-between gap-3 px-3.5 py-2">
               <label
                 htmlFor="tournament-played-at"
@@ -1631,9 +2203,9 @@ export function CreateTournamentModal({
           >
             {submitting
               ? 'Creando...'
-              : mode === 'bracket'
-                ? 'Crear torneo'
-                : 'Guardar campeón'}
+              : mode === 'quick'
+                ? 'Guardar campeón'
+                : 'Crear torneo'}
           </button>
         </form>
       </section>

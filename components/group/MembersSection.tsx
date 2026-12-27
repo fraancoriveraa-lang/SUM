@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { calculateBalances, formatMoney } from '../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
 import type {
@@ -27,6 +27,7 @@ type MembersSectionProps = {
   onGroupDeleted: () => void;
   onReload: () => Promise<void>;
   onError: (message: string | null) => void;
+  adminExtraSection?: ReactNode;
 };
 
 type MemberDialogState =
@@ -48,6 +49,7 @@ export function MembersSection({
   onGroupDeleted,
   onReload,
   onError,
+  adminExtraSection,
 }: MembersSectionProps) {
   const [copiedAliasId, setCopiedAliasId] = useState<string | null>(null);
 
@@ -550,6 +552,8 @@ export function MembersSection({
         </form>
       </section>
 
+      {isAdmin && adminExtraSection}
+
       {isAdmin && (
         <section className="rounded-2xl border border-border bg-surface/70 p-4">
           <div className="flex items-center justify-between gap-3">
@@ -580,6 +584,8 @@ export function MembersSection({
           </div>
         </section>
       )}
+
+      {isAdmin && adminExtraSection}
 
       {isAdmin && (
         <section className="rounded-2xl border border-border bg-surface/70 p-4">

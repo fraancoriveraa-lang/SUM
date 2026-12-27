@@ -9,7 +9,9 @@ import { MemberAvatar } from '../../../components/ui/MemberAvatar';
 import {
   calculateTitleRanking,
   formatMatchResultSummary,
+  getTournamentActiveStatusLabel,
   getTournamentChampionName,
+  getTournamentShortTag,
   sortTournaments,
 } from '../../../lib/games';
 import {
@@ -59,6 +61,7 @@ export default function GroupHomePage() {
     secretSantas,
     gameMatches,
     tournaments,
+    tournamentMatches,
     onEventCreated,
     reload,
     setError,
@@ -191,6 +194,12 @@ export default function GroupHomePage() {
   const topTournamentChamp = topTournament
     ? getTournamentChampionName(topTournament, memberById)
     : null;
+  const topTournamentTag = topTournament
+    ? getTournamentShortTag(topTournament)
+    : null;
+  const topTournamentActiveLabel = topTournament
+    ? getTournamentActiveStatusLabel(topTournament, tournamentMatches)
+    : 'En curso';
   const topTitles = useMemo(
     () => calculateTitleRanking(tournaments, members, 'all').slice(0, 3),
     [tournaments, members]
@@ -454,10 +463,11 @@ export default function GroupHomePage() {
               </p>
               <p className="mt-0.5 truncate text-xs text-text-muted">
                 <span>{topTournament.game_name}</span>
+                {topTournamentTag ? ` · ${topTournamentTag}` : ''}
                 {' · '}
                 {topTournament.status === 'active' ? (
                   <span className="font-medium text-accent-bright">
-                    En curso
+                    {topTournamentActiveLabel}
                   </span>
                 ) : topTournamentChamp ? (
                   <span>
@@ -583,9 +593,12 @@ export default function GroupHomePage() {
             </p>
             <p className="mt-0.5 truncate text-xs text-text-muted">
               <span>{topTournament.game_name}</span>
+              {topTournamentTag ? ` · ${topTournamentTag}` : ''}
               {' · '}
               {topTournament.status === 'active' ? (
-                <span className="font-medium text-accent-bright">En curso</span>
+                <span className="font-medium text-accent-bright">
+                  {topTournamentActiveLabel}
+                </span>
               ) : topTournamentChamp ? (
                 <span className="font-medium text-text">
                   Campeón: {topTournamentChamp}

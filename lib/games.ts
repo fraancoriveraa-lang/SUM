@@ -7,6 +7,7 @@ import type {
   Tournament,
   TournamentEntrant,
   TournamentMatch,
+  TournamentSeriesBestOf,
 } from './types';
 
 export type GameCatalogEntry = {
@@ -44,6 +45,70 @@ export type TournamentPodium = {
   firstId: string | null;
   secondId: string | null;
   thirdId: string | null;
+};
+
+export type LeagueStandingRow = {
+  rank: number;
+  entrantId: string;
+  label: string;
+  played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  points: number;
+  scoreFor: number;
+  scoreAgainst: number;
+  scoreDiff: number;
+};
+
+export type LeagueStandingsResult = {
+  rows: LeagueStandingRow[];
+  hasNumericScores: boolean;
+  allowDraws: boolean;
+  completedMatches: number;
+  totalMatches: number;
+  allCompleted: boolean;
+};
+
+export type SwissEntrantStatus = 'qualified' | 'eliminated' | 'active';
+
+export type SwissStandingRow = {
+  rank: number;
+  entrantId: string;
+  label: string;
+  played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  points: number;
+  byes: number;
+  buchholz: number;
+  opponents: string[];
+  swissStatus: SwissEntrantStatus;
+  scoreFor: number;
+  scoreAgainst: number;
+  scoreDiff: number;
+};
+
+export type SwissStandingsResult = {
+  rows: SwissStandingRow[];
+  swissMode: 'worlds' | 'fixed';
+  allowDraws: boolean;
+  winsToAdvance: number;
+  lossesToEliminate: number;
+  totalConfiguredRounds: number;
+  playoffSize: 0 | 2 | 4 | 8;
+  hasThirdPlace: boolean;
+  lastRound: number;
+  currentRoundComplete: boolean;
+  activeCount: number;
+  qualifiedCount: number;
+  hasNumericScores: boolean;
+};
+
+export type ProposedSwissRound = {
+  pairs: { a: string; b: string | null }[];
+  rematches: { pairIndex: number }[];
 };
 
 /**
@@ -88,6 +153,41 @@ export function parseStrictNumericScore(raw: string): number | null {
   if (!/^-?\d+([.,]\d+)?$/.test(trimmed)) return null;
   const num = Number(trimmed.replace(',', '.'));
   return Number.isFinite(num) ? num : null;
+}
+
+export const parseNumericScore = parseStrictNumericScore;
+
+/**
+ * Parsea un marcador numérico tratando cadenas vacías como 0.
+ * Si el texto no es numérico (ej. "W/O"), devuelve null.
+ */
+export function parseScoreOrZero(raw: string): number | null {
+  if (raw.trim() === '') return 0;
+  return parseStrictNumericScore(raw);
+}
+
+export function getTournamentDefaultBestOf(
+  tournament: Tournament
+): TournamentSeriesBestOf {
+  const value = tournament.format_settings?.default_best_of;
+  if (value === 3 || value === 5) return value;
+  return 1;
+}
+
+export function getMatchBestOf(
+  match: TournamentMatch,
+  tournament: Tournament
+): TournamentSeriesBestOf {
+  if (match.best_of === 3 || match.best_of === 5) return match.best_of;
+  if (match.best_of === 1) return 1;
+  return getTournamentDefaultBestOf(tournament);
+}
+
+export function formatMatchSeriesTag(match: TournamentMatch): string | null {
+  if (match.best_of && match.best_of > 1) {
+    return `Bo${match.best_of}`;
+  }
+  return null;
 }
 
 export type GameRankingResult = {
@@ -368,12 +468,74 @@ export function getLosersRoundLabel(
   return `Perdedores R${round}`;
 }
 
+export function getTournamentFormatLabel(tournament: Tournament): string {
+  if (tournament.mode === 'league') return 'Liga';
+  if (tournament.mode === 'swiss') {
+    return tournament.format_settings?.swiss_mode === 'worlds'
+      ? 'Suizo · Worlds'
+      : 'Suizo';
+  }
+  if (tournament.mode === 'ranking') return 'Ranking único';
+  if (tournament.mode === 'quick') return 'Solo campeón';
+  return tournament.bracket_style === 'double'
+    ? 'Elim. doble'
+    : 'Elim. simple';
+}
+
+export function getTournamentShortTag(tournament: Tournament): string | null {
+  if (tournament.mode === 'league') return 'Liga';
+  if (tournament.mode === 'swiss') return 'Suizo';
+  if (tournament.mode === 'ranking') return 'Ranking';
+  if (tournament.mode === 'bracket' && tournament.bracket_style === 'double') {
+    return 'Doble';
+  }
+  return null;
+}
+
+export function getTournamentActiveStatusLabel(
+  tournament: Tournament,
+  matches: TournamentMatch[]
+): string {
+  if (tournament.status === 'completed') return 'Finalizado';
+
+  if (tournament.mode === 'league') {
+    const leagueMatches = matches.filter(
+      (m) => m.tournament_id === tournament.id && m.bracket_side === 'league'
+    );
+    const pendingRounds = leagueMatches
+      .filter((m) => !m.is_bye && m.status === 'pending')
+      .map((m) => m.round);
+    if (pendingRounds.length > 0) {
+      return `Fecha ${Math.min(...pendingRounds)}`;
+    }
+    if (leagueMatches.length > 0) return 'Por finalizar';
+    return 'En curso';
+  }
+
+  if (tournament.mode === 'swiss') {
+    if (tournament.current_stage === 'playoffs') return 'Playoffs';
+    const swissRounds = matches
+      .filter(
+        (m) => m.tournament_id === tournament.id && m.bracket_side === 'swiss'
+      )
+      .map((m) => m.round);
+    if (swissRounds.length > 0) {
+      return `Ronda ${Math.max(...swissRounds)}`;
+    }
+    return 'En curso';
+  }
+
+  return 'En curso';
+}
+
 export function getTournamentMatchLabel(
   match: TournamentMatch,
   totalWinnersRounds: number,
   totalLosersRounds: number,
   isDoubleElimination: boolean
 ): string {
+  if (match.bracket_side === 'league') return `Fecha ${match.round}`;
+  if (match.bracket_side === 'swiss') return `Ronda ${match.round}`;
   if (match.bracket_side === 'third_place') return '3° puesto';
   if (match.bracket_side === 'grand_final') return 'Gran Final';
   if (match.bracket_side === 'grand_final_reset') return 'Gran Final (reset)';
@@ -386,9 +548,442 @@ export function getTournamentMatchLabel(
   return getRoundLabel(match.round, totalWinnersRounds);
 }
 
+export function computeLeagueStandings(
+  tournament: Tournament,
+  matches: TournamentMatch[],
+  memberById: Map<string, Member>
+): LeagueStandingsResult {
+  const allowDraws = tournament.format_settings?.allow_draws ?? true;
+  const leagueMatches = matches.filter(
+    (m) => m.tournament_id === tournament.id && m.bracket_side === 'league'
+  );
+
+  type Acc = Omit<LeagueStandingRow, 'rank'>;
+  const map = new Map<string, Acc>();
+
+  for (const ent of tournament.entrants) {
+    map.set(ent.id, {
+      entrantId: ent.id,
+      label: formatEntrantName(ent, memberById),
+      played: 0,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      points: 0,
+      scoreFor: 0,
+      scoreAgainst: 0,
+      scoreDiff: 0,
+    });
+  }
+
+  let hasNumericScores = false;
+  let totalMatches = 0;
+  let completedMatches = 0;
+
+  for (const m of leagueMatches) {
+    if (m.is_bye || m.status === 'bye') continue;
+    totalMatches += 1;
+    if (m.status !== 'completed') continue;
+    completedMatches += 1;
+
+    const a = m.entrant_a_id ? map.get(m.entrant_a_id) : undefined;
+    const b = m.entrant_b_id ? map.get(m.entrant_b_id) : undefined;
+    if (!a || !b) continue;
+
+    a.played += 1;
+    b.played += 1;
+
+    if (m.is_draw) {
+      a.draws += 1;
+      b.draws += 1;
+      a.points += 1;
+      b.points += 1;
+    } else if (m.winner_entrant_id === m.entrant_a_id) {
+      a.wins += 1;
+      a.points += 3;
+      b.losses += 1;
+    } else if (m.winner_entrant_id === m.entrant_b_id) {
+      b.wins += 1;
+      b.points += 3;
+      a.losses += 1;
+    }
+
+    const numA = m.score_a ? parseStrictNumericScore(m.score_a) : null;
+    const numB = m.score_b ? parseStrictNumericScore(m.score_b) : null;
+    if (numA !== null && numB !== null) {
+      hasNumericScores = true;
+      a.scoreFor += numA;
+      a.scoreAgainst += numB;
+      a.scoreDiff = a.scoreFor - a.scoreAgainst;
+      b.scoreFor += numB;
+      b.scoreAgainst += numA;
+      b.scoreDiff = b.scoreFor - b.scoreAgainst;
+    }
+  }
+
+  const sorted = Array.from(map.values()).sort((x, y) => {
+    if (y.points !== x.points) return y.points - x.points;
+    if (y.scoreDiff !== x.scoreDiff) return y.scoreDiff - x.scoreDiff;
+    if (y.scoreFor !== x.scoreFor) return y.scoreFor - x.scoreFor;
+    if (y.wins !== x.wins) return y.wins - x.wins;
+    return x.label.localeCompare(y.label);
+  });
+
+  const rows = assignCompetitionRanks(
+    sorted,
+    (prev, curr) =>
+      prev.points === curr.points &&
+      prev.scoreDiff === curr.scoreDiff &&
+      prev.scoreFor === curr.scoreFor &&
+      prev.wins === curr.wins
+  );
+
+  return {
+    rows,
+    hasNumericScores,
+    allowDraws,
+    completedMatches,
+    totalMatches,
+    allCompleted: totalMatches > 0 && completedMatches === totalMatches,
+  };
+}
+
+export function computeSwissStandings(
+  tournament: Tournament,
+  matches: TournamentMatch[],
+  memberById: Map<string, Member>
+): SwissStandingsResult {
+  const settings = tournament.format_settings ?? {};
+  const swissMode = settings.swiss_mode === 'fixed' ? 'fixed' : 'worlds';
+  const allowDraws =
+    settings.allow_draws ?? (swissMode === 'fixed' ? true : false);
+  const winsToAdvance =
+    settings.wins_to_advance ?? (tournament.entrants.length >= 12 ? 3 : 2);
+  const lossesToEliminate =
+    settings.losses_to_eliminate ?? (tournament.entrants.length >= 12 ? 3 : 2);
+  const totalConfiguredRounds =
+    settings.total_rounds ??
+    Math.max(2, Math.ceil(Math.log2(Math.max(4, tournament.entrants.length))));
+  const playoffSize = (settings.playoff_size ?? 0) as 0 | 2 | 4 | 8;
+  const hasThirdPlace = Boolean(settings.has_third_place) && playoffSize >= 4;
+
+  const swissMatches = matches.filter(
+    (m) => m.tournament_id === tournament.id && m.bracket_side === 'swiss'
+  );
+
+  type Acc = Omit<SwissStandingRow, 'rank'>;
+  const map = new Map<string, Acc>();
+
+  for (const ent of tournament.entrants) {
+    map.set(ent.id, {
+      entrantId: ent.id,
+      label: formatEntrantName(ent, memberById),
+      played: 0,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      points: 0,
+      byes: 0,
+      buchholz: 0,
+      opponents: [],
+      swissStatus: 'active',
+      scoreFor: 0,
+      scoreAgainst: 0,
+      scoreDiff: 0,
+    });
+  }
+
+  let lastRound = 0;
+  let hasNumericScores = false;
+
+  for (const m of swissMatches) {
+    if (m.round > lastRound) lastRound = m.round;
+
+    if (m.is_bye || m.status === 'bye') {
+      const winnerId = m.winner_entrant_id ?? m.entrant_a_id ?? m.entrant_b_id;
+      const entry = winnerId ? map.get(winnerId) : undefined;
+      if (entry) {
+        entry.played += 1;
+        entry.wins += 1;
+        entry.byes += 1;
+      }
+      continue;
+    }
+
+    if (m.status !== 'completed') continue;
+
+    const a = m.entrant_a_id ? map.get(m.entrant_a_id) : undefined;
+    const b = m.entrant_b_id ? map.get(m.entrant_b_id) : undefined;
+    if (!a || !b) continue;
+
+    a.played += 1;
+    b.played += 1;
+    a.opponents.push(b.entrantId);
+    b.opponents.push(a.entrantId);
+
+    if (m.is_draw) {
+      a.draws += 1;
+      b.draws += 1;
+    } else if (m.winner_entrant_id === m.entrant_a_id) {
+      a.wins += 1;
+      b.losses += 1;
+    } else if (m.winner_entrant_id === m.entrant_b_id) {
+      b.wins += 1;
+      a.losses += 1;
+    }
+
+    const numA = m.score_a ? parseStrictNumericScore(m.score_a) : null;
+    const numB = m.score_b ? parseStrictNumericScore(m.score_b) : null;
+    if (numA !== null && numB !== null) {
+      hasNumericScores = true;
+      a.scoreFor += numA;
+      a.scoreAgainst += numB;
+      a.scoreDiff = a.scoreFor - a.scoreAgainst;
+      b.scoreFor += numB;
+      b.scoreAgainst += numA;
+      b.scoreDiff = b.scoreFor - b.scoreAgainst;
+    }
+  }
+
+  let activeCount = 0;
+  let qualifiedCount = 0;
+
+  for (const entry of map.values()) {
+    entry.points = allowDraws ? entry.wins * 3 + entry.draws : entry.wins;
+    entry.buchholz = entry.opponents.reduce(
+      (sum, oppId) => sum + (map.get(oppId)?.wins ?? 0),
+      0
+    );
+
+    if (swissMode === 'worlds') {
+      if (entry.wins >= winsToAdvance) {
+        entry.swissStatus = 'qualified';
+        qualifiedCount += 1;
+      } else if (entry.losses >= lossesToEliminate) {
+        entry.swissStatus = 'eliminated';
+      } else {
+        entry.swissStatus = 'active';
+        activeCount += 1;
+      }
+    } else {
+      entry.swissStatus = 'active';
+      activeCount += 1;
+    }
+  }
+
+  const statusOrder: Record<SwissEntrantStatus, number> = {
+    qualified: 0,
+    active: 1,
+    eliminated: 2,
+  };
+
+  const sorted = Array.from(map.values()).sort((x, y) => {
+    const stDiff = statusOrder[x.swissStatus] - statusOrder[y.swissStatus];
+    if (stDiff !== 0) return stDiff;
+    const primaryX = allowDraws ? x.points : x.wins;
+    const primaryY = allowDraws ? y.points : y.wins;
+    if (primaryY !== primaryX) return primaryY - primaryX;
+    if (x.losses !== y.losses) return x.losses - y.losses;
+    if (y.buchholz !== x.buchholz) return y.buchholz - x.buchholz;
+    if (y.scoreDiff !== x.scoreDiff) return y.scoreDiff - x.scoreDiff;
+    if (y.scoreFor !== x.scoreFor) return y.scoreFor - x.scoreFor;
+    return x.label.localeCompare(y.label);
+  });
+
+  const rows = assignCompetitionRanks(sorted, (prev, curr) => {
+    const primaryPrev = allowDraws ? prev.points : prev.wins;
+    const primaryCurr = allowDraws ? curr.points : curr.wins;
+    return (
+      prev.swissStatus === curr.swissStatus &&
+      primaryPrev === primaryCurr &&
+      prev.losses === curr.losses &&
+      prev.buchholz === curr.buchholz &&
+      prev.scoreDiff === curr.scoreDiff &&
+      prev.scoreFor === curr.scoreFor
+    );
+  });
+
+  const currentRoundComplete =
+    lastRound > 0 &&
+    !swissMatches.some((m) => m.round === lastRound && m.status === 'pending');
+
+  return {
+    rows,
+    swissMode,
+    allowDraws,
+    winsToAdvance,
+    lossesToEliminate,
+    totalConfiguredRounds,
+    playoffSize,
+    hasThirdPlace,
+    lastRound,
+    currentRoundComplete,
+    activeCount,
+    qualifiedCount,
+    hasNumericScores,
+  };
+}
+
+/**
+ * Propone los cruces de la siguiente ronda suiza agrupando por récord y evitando revanchas
+ * mediante backtracking acotado (rápido para <= 16 participantes).
+ */
+export function proposeNextSwissRound(
+  tournament: Tournament,
+  matches: TournamentMatch[],
+  memberById: Map<string, Member>
+): ProposedSwissRound {
+  const standings = computeSwissStandings(tournament, matches, memberById);
+  const activeRows = standings.rows.filter((r) => r.swissStatus === 'active');
+
+  if (activeRows.length < 2) {
+    return { pairs: [], rematches: [] };
+  }
+
+  let byeEntrant: SwissStandingRow | null = null;
+  let pool = [...activeRows];
+
+  if (pool.length % 2 === 1) {
+    // Elegir al de menor récord con menor cantidad de pases libres previos
+    let bestIdx = pool.length - 1;
+    let minByes = pool[bestIdx].byes;
+    for (let i = pool.length - 1; i >= 0; i--) {
+      if (pool[i].byes < minByes) {
+        minByes = pool[i].byes;
+        bestIdx = i;
+        if (minByes === 0) break;
+      }
+    }
+    byeEntrant = pool[bestIdx];
+    pool = pool.filter((_, idx) => idx !== bestIdx);
+  }
+
+  const oppSets = new Map<string, Set<string>>();
+  for (const row of pool) {
+    oppSets.set(row.entrantId, new Set(row.opponents));
+  }
+
+  // Asignar índice de grupo de récord (wins-losses) para priorizar emparejar mismo récord
+  const recordKeys = Array.from(
+    new Set(pool.map((r) => `${r.wins}-${r.losses}`))
+  );
+  const recordIdxMap = new Map<string, number>();
+  recordKeys.forEach((k, idx) => recordIdxMap.set(k, idx));
+  const poolRecIdx = pool.map(
+    (r) => recordIdxMap.get(`${r.wins}-${r.losses}`) ?? 0
+  );
+
+  let bestPairs: [number, number][] | null = null;
+  let bestCost = Number.POSITIVE_INFINITY;
+  let steps = 0;
+  const MAX_STEPS = 4000;
+
+  const used = new Array<boolean>(pool.length).fill(false);
+  const current: [number, number][] = [];
+
+  function search(costSoFar: number) {
+    if (steps >= MAX_STEPS || costSoFar >= bestCost) return;
+    steps += 1;
+
+    let first = -1;
+    for (let i = 0; i < pool.length; i++) {
+      if (!used[i]) {
+        first = i;
+        break;
+      }
+    }
+
+    if (first === -1) {
+      bestCost = costSoFar;
+      bestPairs = [...current];
+      return;
+    }
+
+    used[first] = true;
+    const firstId = pool[first].entrantId;
+    const firstOpps = oppSets.get(firstId);
+
+    // Ordenar candidatos por menor penalización (sin revancha primero, mismo récord primero)
+    const candidates: { idx: number; edgeCost: number }[] = [];
+    for (let j = first + 1; j < pool.length; j++) {
+      if (used[j]) continue;
+      const isRematch = firstOpps?.has(pool[j].entrantId) ?? false;
+      const recDist = Math.abs(poolRecIdx[first] - poolRecIdx[j]);
+      const edgeCost = (isRematch ? 1000 : 0) + recDist * 10 + (j - first - 1);
+      candidates.push({ idx: j, edgeCost });
+    }
+    candidates.sort((a, b) => a.edgeCost - b.edgeCost);
+
+    for (const cand of candidates) {
+      if (costSoFar + cand.edgeCost >= bestCost) break;
+      used[cand.idx] = true;
+      current.push([first, cand.idx]);
+      search(costSoFar + cand.edgeCost);
+      current.pop();
+      used[cand.idx] = false;
+      if (bestCost === 0) break;
+    }
+
+    used[first] = false;
+  }
+
+  search(0);
+
+  const chosen: [number, number][] =
+    bestPairs ??
+    Array.from({ length: pool.length / 2 }, (_, i) => [i * 2, i * 2 + 1]);
+
+  const pairs: { a: string; b: string | null }[] = chosen.map(([i, j]) => ({
+    a: pool[i].entrantId,
+    b: pool[j].entrantId,
+  }));
+
+  const rematches: { pairIndex: number }[] = [];
+  pairs.forEach((p, idx) => {
+    if (p.b && oppSets.get(p.a)?.has(p.b)) {
+      rematches.push({ pairIndex: idx });
+    }
+  });
+
+  if (byeEntrant) {
+    pairs.push({ a: byeEntrant.entrantId, b: null });
+  }
+
+  return { pairs, rematches };
+}
+
+export function proposeSwissPlayoffPairs(
+  standings: SwissStandingRow[],
+  playoffSize: 2 | 4 | 8
+): { a: string; b: string }[] {
+  const top = standings.slice(0, playoffSize);
+  if (top.length < playoffSize) return [];
+
+  const order: [number, number][] =
+    playoffSize === 2
+      ? [[0, 1]]
+      : playoffSize === 4
+        ? [
+            [0, 3],
+            [1, 2],
+          ]
+        : [
+            [0, 7],
+            [3, 4],
+            [1, 6],
+            [2, 5],
+          ];
+
+  return order.map(([i, j]) => ({
+    a: top[i].entrantId,
+    b: top[j].entrantId,
+  }));
+}
+
 export function getTournamentPodium(
   tournament: Tournament,
-  matches: TournamentMatch[]
+  matches: TournamentMatch[],
+  memberById?: Map<string, Member>
 ): TournamentPodium {
   const firstId =
     tournament.status === 'completed' ? tournament.champion_entrant_id : null;
@@ -397,9 +992,56 @@ export function getTournamentPodium(
     return { firstId, secondId: null, thirdId: null };
   }
 
+  if (tournament.mode === 'ranking') {
+    if (tournament.status !== 'completed' || !tournament.standings) {
+      return { firstId, secondId: null, thirdId: null };
+    }
+    const ordered = [...tournament.standings].sort((a, b) => a.rank - b.rank);
+    const rest = ordered.filter((r) => r.entrant_id !== firstId);
+    return {
+      firstId,
+      secondId: rest[0]?.entrant_id ?? null,
+      thirdId: rest[1]?.entrant_id ?? null,
+    };
+  }
+
+  if (tournament.mode === 'league') {
+    if (tournament.status !== 'completed') {
+      return { firstId, secondId: null, thirdId: null };
+    }
+    const standings = computeLeagueStandings(
+      tournament,
+      matches,
+      memberById ?? new Map()
+    );
+    const rest = standings.rows.filter((r) => r.entrantId !== firstId);
+    return {
+      firstId,
+      secondId: rest[0]?.entrantId ?? null,
+      thirdId: rest[1]?.entrantId ?? null,
+    };
+  }
+
+  if (tournament.mode === 'swiss' && tournament.current_stage !== 'playoffs') {
+    if (tournament.status !== 'completed') {
+      return { firstId, secondId: null, thirdId: null };
+    }
+    const standings = computeSwissStandings(
+      tournament,
+      matches,
+      memberById ?? new Map()
+    );
+    const rest = standings.rows.filter((r) => r.entrantId !== firstId);
+    return {
+      firstId,
+      secondId: rest[0]?.entrantId ?? null,
+      thirdId: rest[1]?.entrantId ?? null,
+    };
+  }
+
   const totalWinnersRounds = tournament.total_rounds ?? 1;
 
-  if (tournament.bracket_style === 'double') {
+  if (tournament.mode === 'bracket' && tournament.bracket_style === 'double') {
     const resetMatch = matches.find(
       (m) => m.bracket_side === 'grand_final_reset' && m.status === 'completed'
     );
@@ -433,7 +1075,7 @@ export function getTournamentPodium(
     return { firstId, secondId, thirdId };
   }
 
-  // Eliminación simple
+  // Eliminación simple (o playoffs nacidos desde Suizo)
   const finalMatch = matches.find(
     (m) =>
       m.bracket_side === 'winners' &&

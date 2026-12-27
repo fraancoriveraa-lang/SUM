@@ -12,14 +12,20 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  computeLeagueStandings,
+  computeSwissStandings,
   formatEntrantName,
+  formatMatchSeriesTag,
   getLosersRoundLabel,
+  getMatchBestOf,
   getRoundLabel,
   getTournamentChampionName,
+  getTournamentDefaultBestOf,
+  getTournamentFormatLabel,
   getTournamentMatchLabel,
   getTournamentPodium,
   isTournamentCreator,
-  parseStrictNumericScore,
+  parseScoreOrZero,
 } from '../../lib/games';
 import {
   formatEventDateRange,
@@ -32,11 +38,16 @@ import type {
   Tournament,
   TournamentEntrant,
   TournamentMatch,
+  TournamentSeriesBestOf,
 } from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
 import { useGroupContext } from '../group/GroupContext';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { MemberAvatar } from '../ui/MemberAvatar';
+import { EditTournamentBracketModal } from './EditTournamentBracketModal';
+import { LeagueTournamentSection } from './LeagueTournamentSection';
+import { RankingTournamentSection } from './RankingTournamentSection';
+import { SwissTournamentSection } from './SwissTournamentSection';
 
 type BracketViewMode = 'rounds' | 'tree';
 type DoubleSectionTab = 'winners' | 'losers' | 'final';
@@ -75,10 +86,18 @@ export function TournamentDetailView({
     null
   );
   const [pickedWinnerId, setPickedWinnerId] = useState<string>('');
-  const [scoreA, setScoreA] = useState('');
-  const [scoreB, setScoreB] = useState('');
+  const [pickedIsDraw, setPickedIsDraw] = useState(false);
+  const [scoreA, setScoreA] = useState('0');
+  const [scoreB, setScoreB] = useState('0');
+  const [bestOf, setBestOf] = useState<TournamentSeriesBestOf>(1);
   const [savingMatch, setSavingMatch] = useState(false);
   const [matchError, setMatchError] = useState<string | null>(null);
+
+  // Modal de editar llave / participantes
+  const [editBracketOpen, setEditBracketOpen] = useState(false);
+
+  // Finalizar Liga / Suizo con campeón
+  const [completingWithChamp, setCompletingWithChamp] = useState(false);
 
   // Modal de editar metadata
   const [editMetaOpen, setEditMetaOpen] = useState(false);
@@ -142,6 +161,35 @@ export function TournamentDetailView({
     [tournamentMatches, tournamentId]
   );
 
+  const swissMaxRound = useMemo(
+    () =>
+      matches
+        .filter((m) => m.bracket_side === 'swiss')
+        .reduce((max, m) => Math.max(max, m.round), 0),
+    [matches]
+  );
+
+  const seriesWarning = useMemo(() => {
+    if (bestOf <= 1) return null;
+    if (!pickedWinnerId && !pickedIsDraw) return null;
+    const numA = parseScoreOrZero(scoreA);
+    const numB = parseScoreOrZero(scoreB);
+    if (numA === null || numB === null) return null;
+    if (numA < 0 || numB < 0) return null;
+    const targetWins = Math.ceil(bestOf / 2);
+    const maxWins = Math.max(numA, numB);
+    if (maxWins > targetWins || numA + numB > bestOf) {
+      return `El marcador supera un Bo${bestOf}.`;
+    }
+    if (!pickedIsDraw && maxWins < targetWins) {
+      return `Faltan victorias para completar un Bo${bestOf}.`;
+    }
+    return null;
+  }, [bestOf, pickedWinnerId, pickedIsDraw, scoreA, scoreB]);
+
+  const isBracketLike =
+    tournament?.mode === 'bracket' ||
+    (tournament?.mode === 'swiss' && tournament.current_stage === 'playoffs');
   const isDouble =
     tournament?.mode === 'bracket' && tournament.bracket_style === 'double';
   const totalWinnersRounds = tournament?.total_rounds ?? 1;
@@ -198,11 +246,11 @@ export function TournamentDetailView({
 
   const initializedTournamentRef = useRef<string | null>(null);
 
-  // Selección inicial inteligente de sección/ronda
   useEffect(() => {
-    if (!tournament || tournament.mode !== 'bracket') return;
-    if (initializedTournamentRef.current === tournament.id) return;
-    initializedTournamentRef.current = tournament.id;
+    if (!tournament || !isBracketLike) return;
+    const initKey = `${tournament.id}:${tournament.current_stage}`;
+    if (initializedTournamentRef.current === initKey) return;
+    initializedTournamentRef.current = initKey;
 
     if (isDouble) {
       if (tournament.status === 'completed') {
@@ -254,7 +302,6 @@ export function TournamentDetailView({
       return;
     }
 
-    // Eliminación simple
     if (tournament.status === 'completed') {
       setSelectedWinnersRound(totalWinnersRounds);
       return;
@@ -269,6 +316,7 @@ export function TournamentDetailView({
     setSelectedWinnersRound(1);
   }, [
     tournament,
+    isBracketLike,
     isDouble,
     totalWinnersRounds,
     totalLosersRounds,
@@ -363,13 +411,20 @@ export function TournamentDetailView({
 
   const isCreator = isTournamentCreator(tournament, mySeat, userId);
   const canReopen =
-    isCreator && tournament.mode === 'bracket' && tournament.status === 'completed';
+    isCreator && tournament.mode !== 'quick' && tournament.status === 'completed';
+  const canEditStructure =
+    isCreator && tournament.status === 'active' && tournament.mode !== 'quick';
+  const canEditBracketLayout =
+    tournament.mode === 'bracket' ||
+    (tournament.mode === 'swiss' &&
+      (tournament.current_stage === 'playoffs' || swissMaxRound <= 1));
+  const defaultSeriesBestOf = getTournamentDefaultBestOf(tournament);
 
   const championName = getTournamentChampionName(tournament, memberById);
   const championEntrant = tournament.champion_entrant_id
     ? (entrantById.get(tournament.champion_entrant_id) ?? null)
     : null;
-  const podium = getTournamentPodium(tournament, matches);
+  const podium = getTournamentPodium(tournament, matches, memberById);
   const secondName = podium.secondId
     ? formatEntrantName(entrantById.get(podium.secondId), memberById)
     : null;
@@ -377,6 +432,7 @@ export function TournamentDetailView({
     ? formatEntrantName(entrantById.get(podium.thirdId), memberById)
     : null;
   const dateLabel = formatEventDateRange(tournament.played_at, null);
+  const formatLabel = getTournamentFormatLabel(tournament);
 
   function canEditMatch(match: TournamentMatch): boolean {
     if (!isCreator || !tournament) return false;
@@ -385,51 +441,86 @@ export function TournamentDetailView({
     if (tournament.status === 'completed') {
       return match.bracket_side === 'third_place' && match.status === 'pending';
     }
+    if (
+      match.bracket_side === 'swiss' &&
+      tournament.current_stage === 'playoffs'
+    ) {
+      return false;
+    }
     return true;
   }
 
+  const reportingAllowsDraw = Boolean(
+    reportingMatch &&
+      (reportingMatch.bracket_side === 'league' ||
+        reportingMatch.bracket_side === 'swiss') &&
+      tournament.format_settings?.allow_draws
+  );
+
   function openReportModal(match: TournamentMatch) {
-    if (!canEditMatch(match)) return;
+    if (!canEditMatch(match) || !tournament) return;
     setMatchError(null);
     setReportingMatch(match);
-    setPickedWinnerId(match.winner_entrant_id ?? '');
-    setScoreA(match.score_a ?? '');
-    setScoreB(match.score_b ?? '');
+    setPickedIsDraw(Boolean(match.is_draw));
+    setPickedWinnerId(match.is_draw ? '' : (match.winner_entrant_id ?? ''));
+    setBestOf(getMatchBestOf(match, tournament));
+    setScoreA(match.status === 'completed' ? (match.score_a ?? '0') : '0');
+    setScoreB(match.status === 'completed' ? (match.score_b ?? '0') : '0');
+  }
+
+  function applyScoreAutoPick(nextA: string, nextB: string) {
+    if (!reportingMatch) return;
+    const aIsDefault = nextA.trim() === '' || nextA.trim() === '0';
+    const bIsDefault = nextB.trim() === '' || nextB.trim() === '0';
+    if (aIsDefault && bIsDefault) return;
+
+    const numA = parseScoreOrZero(nextA);
+    const numB = parseScoreOrZero(nextB);
+    if (numA === null || numB === null) return;
+
+    if (numA > numB && reportingMatch.entrant_a_id) {
+      setPickedIsDraw(false);
+      setPickedWinnerId(reportingMatch.entrant_a_id);
+    } else if (numB > numA && reportingMatch.entrant_b_id) {
+      setPickedIsDraw(false);
+      setPickedWinnerId(reportingMatch.entrant_b_id);
+    } else if (numA === numB && reportingAllowsDraw) {
+      setPickedIsDraw(true);
+      setPickedWinnerId('');
+    }
   }
 
   function handleScoreAChange(nextA: string) {
     setScoreA(nextA);
-    if (!reportingMatch) return;
-    const numA = parseStrictNumericScore(nextA);
-    const numB = parseStrictNumericScore(scoreB);
-    if (numA !== null && numB !== null) {
-      if (numA > numB && reportingMatch.entrant_a_id) {
-        setPickedWinnerId(reportingMatch.entrant_a_id);
-      } else if (numB > numA && reportingMatch.entrant_b_id) {
-        setPickedWinnerId(reportingMatch.entrant_b_id);
-      }
-    }
+    applyScoreAutoPick(nextA, scoreB);
   }
 
   function handleScoreBChange(nextB: string) {
     setScoreB(nextB);
-    if (!reportingMatch) return;
-    const numA = parseStrictNumericScore(scoreA);
-    const numB = parseStrictNumericScore(nextB);
-    if (numA !== null && numB !== null) {
-      if (numA > numB && reportingMatch.entrant_a_id) {
-        setPickedWinnerId(reportingMatch.entrant_a_id);
-      } else if (numB > numA && reportingMatch.entrant_b_id) {
-        setPickedWinnerId(reportingMatch.entrant_b_id);
-      }
+    applyScoreAutoPick(scoreA, nextB);
+  }
+
+  function stepScore(side: 'a' | 'b', delta: number) {
+    const raw = side === 'a' ? scoreA : scoreB;
+    const parsed = parseScoreOrZero(raw);
+    const base = parsed !== null ? Math.floor(parsed) : 0;
+    const nextVal = String(Math.max(0, base + delta));
+    if (side === 'a') {
+      handleScoreAChange(nextVal);
+    } else {
+      handleScoreBChange(nextVal);
     }
   }
 
   async function handleSaveMatchResult(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!supabase || !reportingMatch) return;
-    if (!pickedWinnerId) {
-      setMatchError('Elige quién ganó este cruce.');
+    if (!pickedIsDraw && !pickedWinnerId) {
+      setMatchError(
+        reportingAllowsDraw
+          ? 'Elige un ganador o marca empate.'
+          : 'Elige quién ganó este cruce.'
+      );
       return;
     }
 
@@ -439,13 +530,18 @@ export function TournamentDetailView({
 
       await ensureAnonymousSession();
 
+      const normalizedA = scoreA.trim() === '' ? '0' : scoreA.trim();
+      const normalizedB = scoreB.trim() === '' ? '0' : scoreB.trim();
+
       const { error: rpcError } = await supabase.rpc(
         'report_tournament_match',
         {
           p_match_id: reportingMatch.id,
-          p_winner_entrant_id: pickedWinnerId,
-          p_score_a: scoreA.trim() || null,
-          p_score_b: scoreB.trim() || null,
+          p_winner_entrant_id: pickedIsDraw ? null : pickedWinnerId,
+          p_score_a: normalizedA,
+          p_score_b: normalizedB,
+          p_is_draw: pickedIsDraw,
+          p_best_of: bestOf,
         }
       );
 
@@ -475,6 +571,8 @@ export function TournamentDetailView({
           p_winner_entrant_id: null,
           p_score_a: null,
           p_score_b: null,
+          p_is_draw: false,
+          p_best_of: null,
         }
       );
 
@@ -486,6 +584,33 @@ export function TournamentDetailView({
       setMatchError(getErrorMessage(err, 'No se pudo deshacer el resultado.'));
     } finally {
       setSavingMatch(false);
+    }
+  }
+
+  async function handleCompleteWithChampion(championEntrantId: string) {
+    if (!supabase || !tournament) return;
+    try {
+      setCompletingWithChamp(true);
+      setError(null);
+
+      await ensureAnonymousSession();
+
+      const { data, error: rpcError } = await supabase.rpc(
+        'complete_tournament_with_champion',
+        {
+          p_tournament_id: tournament.id,
+          p_champion_entrant_id: championEntrantId,
+        }
+      );
+
+      if (rpcError) throw rpcError;
+
+      onTournamentUpdated(data as Tournament);
+      await reload();
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo finalizar el torneo.'));
+    } finally {
+      setCompletingWithChamp(false);
     }
   }
 
@@ -603,12 +728,48 @@ export function TournamentDetailView({
       ? `${origin}${gamesPath}/torneos/${tournament.id}`
       : `${gamesPath}/torneos/${tournament.id}`;
 
-    const headerSuffix = isDouble ? ' · Doble eliminación' : '';
+    const seriesSuffix =
+      defaultSeriesBestOf > 1 ? ` · Bo${defaultSeriesBestOf}` : '';
     const lines = [
-      `Torneo en ${group.name}: ${tournament.name} (${tournament.game_name}${headerSuffix})`,
+      `Torneo en ${group.name}: ${tournament.name} (${tournament.game_name} · ${formatLabel}${seriesSuffix})`,
     ];
 
-    if (championName) {
+    if (tournament.mode === 'league') {
+      const league = computeLeagueStandings(tournament, matches, memberById);
+      if (championName) {
+        lines.push(`Campeón: ${championName}`);
+      }
+      for (const row of league.rows.slice(0, 5)) {
+        lines.push(`${row.rank}° ${row.label} — ${row.points} pts`);
+      }
+    } else if (tournament.mode === 'swiss') {
+      const swiss = computeSwissStandings(tournament, matches, memberById);
+      if (championName) {
+        lines.push(`1° ${championName}`);
+        if (secondName) lines.push(`2° ${secondName}`);
+        if (thirdName) lines.push(`3° ${thirdName}`);
+      } else {
+        for (const row of swiss.rows.slice(0, 5)) {
+          const rec = swiss.allowDraws
+            ? `${row.wins}-${row.draws}-${row.losses}`
+            : `${row.wins}-${row.losses}`;
+          lines.push(`${row.rank}° ${row.label} (${rec})`);
+        }
+      }
+    } else if (tournament.mode === 'ranking') {
+      const list = tournament.standings ?? [];
+      for (const row of list.slice(0, 5)) {
+        const label = formatEntrantName(
+          entrantById.get(row.entrant_id),
+          memberById
+        );
+        lines.push(
+          row.score_text
+            ? `${row.rank}° ${label} — ${row.score_text}`
+            : `${row.rank}° ${label}`
+        );
+      }
+    } else if (championName) {
       lines.push(`1° ${championName}`);
       if (secondName) lines.push(`2° ${secondName}`);
       if (thirdName) lines.push(`3° ${thirdName}`);
@@ -620,6 +781,7 @@ export function TournamentDetailView({
       );
       if (thirdName) lines.push(`3° ${thirdName}`);
     }
+
     lines.push(link);
 
     const ok = await copyText(lines.join('\n'));
@@ -661,13 +823,11 @@ export function TournamentDetailView({
     const isEmptyDoublePass =
       isDirectPass && !match.entrant_a_id && !match.entrant_b_id;
 
-    // En Rondas nunca mostramos cruces vacíos; en Llave reservamos el espacio limpio
     if (isEmptyDoublePass) {
       if (!compact) return null;
       return <div key={match.id} className="h-[58px]" aria-hidden="true" />;
     }
 
-    // Pase directo con 1 participante: nunca mostrar rival falso ni "BYE"
     if (isDirectPass) {
       const presentId = match.entrant_a_id ?? match.entrant_b_id;
       const presentName = renderEntrantLabel(presentId);
@@ -731,12 +891,21 @@ export function TournamentDetailView({
             : null
       : null;
 
+    const seriesTag = formatMatchSeriesTag(match);
+
     const innerContent = (
       <>
-        {tag && (
-          <p className="mb-1.5 text-[10px] font-semibold tracking-wide text-text-muted uppercase">
-            {tag}
-          </p>
+        {(tag || seriesTag) && (
+          <div className="mb-1.5 flex items-center justify-between gap-1.5">
+            <span className="truncate text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+              {tag ?? ''}
+            </span>
+            {seriesTag && (
+              <span className="shrink-0 rounded border border-border/80 bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-text-muted">
+                {seriesTag}
+              </span>
+            )}
+          </div>
         )}
 
         <div className="divide-y divide-border/60">
@@ -898,6 +1067,263 @@ export function TournamentDetailView({
       !((m.status === 'bye' || m.is_bye) && !m.entrant_a_id && !m.entrant_b_id)
   );
 
+  function renderBracketView() {
+    return (
+      <div className="space-y-3">
+        {/* Selector Rondas | Llave */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-surface p-1.5">
+          <button
+            type="button"
+            onClick={() => setViewMode('rounds')}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              viewMode === 'rounds'
+                ? 'border-border bg-surface-elevated text-text'
+                : 'border-transparent text-text-muted hover:text-text'
+            }`}
+          >
+            Rondas
+            {viewMode === 'rounds' && (
+              <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent-bright align-middle" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('tree')}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              viewMode === 'tree'
+                ? 'border-border bg-surface-elevated text-text'
+                : 'border-transparent text-text-muted hover:text-text'
+            }`}
+          >
+            Llave
+            {viewMode === 'tree' && (
+              <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent-bright align-middle" />
+            )}
+          </button>
+        </div>
+
+        {!isDouble ? (
+          viewMode === 'rounds' ? (
+            <div className="space-y-3">
+              {totalWinnersRounds > 1 && (
+                <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
+                  {Array.from(
+                    { length: totalWinnersRounds },
+                    (_, i) => i + 1
+                  ).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setSelectedWinnersRound(r)}
+                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                        selectedWinnersRound === r
+                          ? 'border-border bg-surface-elevated text-text'
+                          : 'border-border/60 bg-transparent text-text-muted hover:text-text'
+                      }`}
+                    >
+                      {getRoundLabel(r, totalWinnersRounds)}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {visibleWinnersRoundMatches.map((m) => renderMatchCard(m))}
+              </div>
+
+              {selectedWinnersRound === totalWinnersRounds &&
+                thirdPlaceMatch && (
+                  <div className="space-y-2 pt-1">
+                    <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+                      3° puesto
+                    </p>
+                    {renderMatchCard(thirdPlaceMatch)}
+                  </div>
+                )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {renderTreeColumns(winnersByRound, totalWinnersRounds, (r) =>
+                getRoundLabel(r, totalWinnersRounds)
+              )}
+
+              {thirdPlaceMatch && (
+                <div className="space-y-2 rounded-2xl border border-border bg-bg/50 p-3">
+                  <p className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+                    3° puesto
+                  </p>
+                  <div className="max-w-xs">
+                    {renderMatchCard(thirdPlaceMatch, { compact: false })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        ) : viewMode === 'rounds' ? (
+          <div className="space-y-3">
+            <div
+              role="tablist"
+              aria-label="Secciones de doble eliminación"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-bg/70 p-1"
+            >
+              {(
+                [
+                  { id: 'winners', label: 'Ganadores' },
+                  { id: 'losers', label: 'Perdedores' },
+                  { id: 'final', label: 'Final' },
+                ] as const
+              ).map((sec) => {
+                const active = doubleSection === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setDoubleSection(sec.id)}
+                    className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? 'border-border bg-surface-elevated text-text'
+                        : 'border-transparent text-text-muted hover:text-text'
+                    }`}
+                  >
+                    {sec.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {doubleSection === 'winners' && (
+              <div className="space-y-3">
+                <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
+                  {Array.from(
+                    { length: totalWinnersRounds },
+                    (_, i) => i + 1
+                  ).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setSelectedWinnersRound(r)}
+                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                        selectedWinnersRound === r
+                          ? 'border-border bg-surface-elevated text-text'
+                          : 'border-border/60 bg-transparent text-text-muted hover:text-text'
+                      }`}
+                    >
+                      {r === totalWinnersRounds
+                        ? 'Final Ganadores'
+                        : getRoundLabel(r, totalWinnersRounds)}
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-2">
+                  {visibleWinnersRoundMatches.map((m) => renderMatchCard(m))}
+                </div>
+              </div>
+            )}
+
+            {doubleSection === 'losers' && (
+              <div className="space-y-3">
+                <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
+                  {Array.from(
+                    { length: totalLosersRounds },
+                    (_, i) => i + 1
+                  ).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setSelectedLosersRound(r)}
+                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                        selectedLosersRound === r
+                          ? 'border-border bg-surface-elevated text-text'
+                          : 'border-border/60 bg-transparent text-text-muted hover:text-text'
+                      }`}
+                    >
+                      {r === totalLosersRounds
+                        ? 'Final'
+                        : r === totalLosersRounds - 1 && totalLosersRounds >= 2
+                          ? 'Semis'
+                          : `R${r}`}
+                    </button>
+                  ))}
+                </div>
+                {visibleLosersRoundMatches.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-xs text-text-muted">
+                    Sin cruces en esta ronda.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {visibleLosersRoundMatches.map((m) =>
+                      renderMatchCard(m, { tag: 'Perdedores' })
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {doubleSection === 'final' && (
+              <div className="space-y-3">
+                {grandFinalMatch &&
+                  renderMatchCard(grandFinalMatch, { tag: 'Gran Final' })}
+                {grandFinalResetMatch &&
+                  renderMatchCard(grandFinalResetMatch, {
+                    tag: 'Reset · Desempate',
+                  })}
+                {!grandFinalResetMatch &&
+                  tournament.grand_final_reset &&
+                  tournament.status === 'active' && (
+                    <p className="px-1 text-[11px] text-text-muted">
+                      Si gana quien viene de perdedores, se habilita el
+                      desempate (reset).
+                    </p>
+                  )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+                Llave de ganadores
+              </p>
+              {renderTreeColumns(winnersByRound, totalWinnersRounds, (r) =>
+                r === totalWinnersRounds
+                  ? 'Final Ganadores'
+                  : getRoundLabel(r, totalWinnersRounds)
+              )}
+            </div>
+
+            {totalLosersRounds > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+                  Llave de perdedores
+                </p>
+                {renderTreeColumns(losersByRound, totalLosersRounds, (r) =>
+                  getLosersRoundLabel(r, totalLosersRounds)
+                )}
+              </div>
+            )}
+
+            {grandFinalMatch && (
+              <div className="space-y-2 rounded-2xl border border-border bg-bg/50 p-3">
+                <p className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+                  Gran Final
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {renderMatchCard(grandFinalMatch, { tag: 'Gran Final' })}
+                  {grandFinalResetMatch &&
+                    renderMatchCard(grandFinalResetMatch, {
+                      tag: 'Reset · Desempate',
+                    })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 pb-8">
       <div>
@@ -918,10 +1344,13 @@ export function TournamentDetailView({
               <span className="font-medium text-text">
                 {tournament.game_name}
               </span>
+              <span>· {formatLabel}</span>
+              {defaultSeriesBestOf > 1 && (
+                <span className="tabular-nums">· Bo{defaultSeriesBestOf}</span>
+              )}
               {dateLabel && (
                 <span className="tabular-nums">· {dateLabel}</span>
               )}
-              {isDouble && <span>· Doble eliminación</span>}
               {tournament.status === 'active' && (
                 <span className="font-medium text-accent-bright">
                   · En curso
@@ -1030,6 +1459,17 @@ export function TournamentDetailView({
                   Reabrir torneo
                 </button>
               )}
+              {canEditStructure && (
+                <button
+                  type="button"
+                  onClick={() => setEditBracketOpen(true)}
+                  className="text-xs font-medium text-text transition hover:text-accent-bright"
+                >
+                  {canEditBracketLayout
+                    ? 'Editar llave'
+                    : 'Editar participantes'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={openEditMeta}
@@ -1105,268 +1545,41 @@ export function TournamentDetailView({
             </ul>
           </section>
         )
+      ) : tournament.mode === 'league' ? (
+        <LeagueTournamentSection
+          tournament={tournament}
+          matches={matches}
+          memberById={memberById}
+          entrantById={entrantById}
+          isCreator={isCreator}
+          completing={completingWithChamp}
+          onSelectMatch={openReportModal}
+          onCompleteWithChampion={handleCompleteWithChampion}
+        />
+      ) : tournament.mode === 'swiss' ? (
+        <SwissTournamentSection
+          tournament={tournament}
+          matches={matches}
+          memberById={memberById}
+          entrantById={entrantById}
+          isCreator={isCreator}
+          completing={completingWithChamp}
+          onSelectMatch={openReportModal}
+          onCompleteWithChampion={handleCompleteWithChampion}
+          onReload={reload}
+          onError={setError}
+          renderPlayoffsBracket={renderBracketView}
+        />
+      ) : tournament.mode === 'ranking' ? (
+        <RankingTournamentSection
+          tournament={tournament}
+          memberById={memberById}
+          entrantById={entrantById}
+          isCreator={isCreator}
+          onUpdated={onTournamentUpdated}
+        />
       ) : (
-        <div className="space-y-3">
-          {/* Selector Rondas | Llave */}
-          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-surface p-1.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('rounds')}
-              className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                viewMode === 'rounds'
-                  ? 'border-border bg-surface-elevated text-text'
-                  : 'border-transparent text-text-muted hover:text-text'
-              }`}
-            >
-              Rondas
-              {viewMode === 'rounds' && (
-                <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent-bright align-middle" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('tree')}
-              className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                viewMode === 'tree'
-                  ? 'border-border bg-surface-elevated text-text'
-                  : 'border-transparent text-text-muted hover:text-text'
-              }`}
-            >
-              Llave
-              {viewMode === 'tree' && (
-                <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent-bright align-middle" />
-              )}
-            </button>
-          </div>
-
-          {!isDouble ? (
-            /* ================= ELIMINACIÓN SIMPLE ================= */
-            viewMode === 'rounds' ? (
-              <div className="space-y-3">
-                {totalWinnersRounds > 1 && (
-                  <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
-                    {Array.from(
-                      { length: totalWinnersRounds },
-                      (_, i) => i + 1
-                    ).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setSelectedWinnersRound(r)}
-                        className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
-                          selectedWinnersRound === r
-                            ? 'border-border bg-surface-elevated text-text'
-                            : 'border-border/60 bg-transparent text-text-muted hover:text-text'
-                        }`}
-                      >
-                        {getRoundLabel(r, totalWinnersRounds)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  {visibleWinnersRoundMatches.map((m) => renderMatchCard(m))}
-                </div>
-
-                {selectedWinnersRound === totalWinnersRounds &&
-                  thirdPlaceMatch && (
-                    <div className="space-y-2 pt-1">
-                      <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-                        3° puesto
-                      </p>
-                      {renderMatchCard(thirdPlaceMatch)}
-                    </div>
-                  )}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {renderTreeColumns(winnersByRound, totalWinnersRounds, (r) =>
-                  getRoundLabel(r, totalWinnersRounds)
-                )}
-
-                {thirdPlaceMatch && (
-                  <div className="space-y-2 rounded-2xl border border-border bg-bg/50 p-3">
-                    <p className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
-                      3° puesto
-                    </p>
-                    <div className="max-w-xs">
-                      {renderMatchCard(thirdPlaceMatch, { compact: false })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )
-          ) : (
-            /* ================= DOBLE ELIMINACIÓN ================= */
-            viewMode === 'rounds' ? (
-              <div className="space-y-3">
-                {/* Selector Ganadores | Perdedores | Final */}
-                <div
-                  role="tablist"
-                  aria-label="Secciones de doble eliminación"
-                  className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-bg/70 p-1"
-                >
-                  {(
-                    [
-                      { id: 'winners', label: 'Ganadores' },
-                      { id: 'losers', label: 'Perdedores' },
-                      { id: 'final', label: 'Final' },
-                    ] as const
-                  ).map((sec) => {
-                    const active = doubleSection === sec.id;
-                    return (
-                      <button
-                        key={sec.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setDoubleSection(sec.id)}
-                        className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
-                          active
-                            ? 'border-border bg-surface-elevated text-text'
-                            : 'border-transparent text-text-muted hover:text-text'
-                        }`}
-                      >
-                        {sec.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {doubleSection === 'winners' && (
-                  <div className="space-y-3">
-                    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
-                      {Array.from(
-                        { length: totalWinnersRounds },
-                        (_, i) => i + 1
-                      ).map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => setSelectedWinnersRound(r)}
-                          className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
-                            selectedWinnersRound === r
-                              ? 'border-border bg-surface-elevated text-text'
-                              : 'border-border/60 bg-transparent text-text-muted hover:text-text'
-                          }`}
-                        >
-                          {r === totalWinnersRounds
-                            ? 'Final Ganadores'
-                            : getRoundLabel(r, totalWinnersRounds)}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="space-y-2">
-                      {visibleWinnersRoundMatches.map((m) =>
-                        renderMatchCard(m)
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {doubleSection === 'losers' && (
-                  <div className="space-y-3">
-                    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
-                      {Array.from(
-                        { length: totalLosersRounds },
-                        (_, i) => i + 1
-                      ).map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => setSelectedLosersRound(r)}
-                          className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
-                            selectedLosersRound === r
-                              ? 'border-border bg-surface-elevated text-text'
-                              : 'border-border/60 bg-transparent text-text-muted hover:text-text'
-                          }`}
-                        >
-                          {r === totalLosersRounds
-                            ? 'Final'
-                            : r === totalLosersRounds - 1 &&
-                                totalLosersRounds >= 2
-                              ? 'Semis'
-                              : `R${r}`}
-                        </button>
-                      ))}
-                    </div>
-                    {visibleLosersRoundMatches.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-xs text-text-muted">
-                        Sin cruces en esta ronda.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {visibleLosersRoundMatches.map((m) =>
-                          renderMatchCard(m, { tag: 'Perdedores' })
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {doubleSection === 'final' && (
-                  <div className="space-y-3">
-                    {grandFinalMatch &&
-                      renderMatchCard(grandFinalMatch, { tag: 'Gran Final' })}
-                    {grandFinalResetMatch &&
-                      renderMatchCard(grandFinalResetMatch, {
-                        tag: 'Reset · Desempate',
-                      })}
-                    {!grandFinalResetMatch &&
-                      tournament.grand_final_reset &&
-                      tournament.status === 'active' && (
-                        <p className="px-1 text-[11px] text-text-muted">
-                          Si gana quien viene de perdedores, se habilita el
-                          desempate (reset).
-                        </p>
-                      )}
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* Vista Llave apilada: Ganadores + Perdedores + Gran Final */
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-                    Llave de ganadores
-                  </p>
-                  {renderTreeColumns(winnersByRound, totalWinnersRounds, (r) =>
-                    r === totalWinnersRounds
-                      ? 'Final Ganadores'
-                      : getRoundLabel(r, totalWinnersRounds)
-                  )}
-                </div>
-
-                {totalLosersRounds > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-                      Llave de perdedores
-                    </p>
-                    {renderTreeColumns(losersByRound, totalLosersRounds, (r) =>
-                      getLosersRoundLabel(r, totalLosersRounds)
-                    )}
-                  </div>
-                )}
-
-                {grandFinalMatch && (
-                  <div className="space-y-2 rounded-2xl border border-border bg-bg/50 p-3">
-                    <p className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
-                      Gran Final
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {renderMatchCard(grandFinalMatch, { tag: 'Gran Final' })}
-                      {grandFinalResetMatch &&
-                        renderMatchCard(grandFinalResetMatch, {
-                          tag: 'Reset · Desempate',
-                        })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )
-          )}
-        </div>
+        renderBracketView()
       )}
 
       {/* Modal para reportar/editar/deshacer resultado de cruce */}
@@ -1415,21 +1628,70 @@ export function TournamentDetailView({
               )}
 
               <form onSubmit={handleSaveMatchResult} className="space-y-3.5">
+                {/* Selector de serie: Único | Bo3 | Bo5 */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-text-muted">
+                      Serie
+                    </span>
+                    <div
+                      role="tablist"
+                      aria-label="Tipo de serie"
+                      className="inline-flex rounded-lg border border-border bg-bg/70 p-0.5 text-[11px]"
+                    >
+                      {(
+                        [
+                          { value: 1 as const, label: 'Único' },
+                          { value: 3 as const, label: 'Bo3' },
+                          { value: 5 as const, label: 'Bo5' },
+                        ]
+                      ).map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="tab"
+                          aria-selected={bestOf === opt.value}
+                          onClick={() => setBestOf(opt.value)}
+                          className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                            bestOf === opt.value
+                              ? 'bg-surface-elevated text-text'
+                              : 'text-text-muted hover:text-text'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {bestOf > 1 && (
+                    <p className="text-right text-[10px] tabular-nums text-text-muted">
+                      Gana con {Math.ceil(bestOf / 2)} victorias
+                    </p>
+                  )}
+                </div>
+
                 <div className="space-y-2">
                   {[
                     {
+                      side: 'a' as const,
                       entrantId: reportingMatch.entrant_a_id!,
                       score: scoreA,
                       onScoreChange: handleScoreAChange,
                     },
                     {
+                      side: 'b' as const,
                       entrantId: reportingMatch.entrant_b_id!,
                       score: scoreB,
                       onScoreChange: handleScoreBChange,
                     },
-                  ].map(({ entrantId, score, onScoreChange }) => {
-                    const selected = pickedWinnerId === entrantId;
+                  ].map(({ side, entrantId, score, onScoreChange }) => {
+                    const selected =
+                      !pickedIsDraw && pickedWinnerId === entrantId;
                     const label = renderEntrantLabel(entrantId);
+                    const parsedCurrent = parseScoreOrZero(score);
+                    const canDecrement =
+                      parsedCurrent === null ? false : parsedCurrent > 0;
+
                     return (
                       <div
                         key={entrantId}
@@ -1441,7 +1703,10 @@ export function TournamentDetailView({
                       >
                         <button
                           type="button"
-                          onClick={() => setPickedWinnerId(entrantId)}
+                          onClick={() => {
+                            setPickedIsDraw(false);
+                            setPickedWinnerId(entrantId);
+                          }}
                           className="min-w-0 flex-1 text-left"
                         >
                           <p className="truncate text-sm font-semibold text-text">
@@ -1456,23 +1721,74 @@ export function TournamentDetailView({
                             {selected ? 'Ganador' : 'Tocar para elegir ganador'}
                           </p>
                         </button>
-                        <input
-                          type="text"
-                          aria-label={`Marcador de ${label}`}
-                          value={score}
-                          onChange={(e) => onScoreChange(e.target.value)}
-                          maxLength={16}
-                          placeholder="Pts"
-                          className="w-16 shrink-0 rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-center text-xs tabular-nums text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
-                        />
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          {bestOf > 1 && (
+                            <button
+                              type="button"
+                              aria-label={`Restar punto a ${label}`}
+                              disabled={!canDecrement}
+                              onClick={() => stepScore(side, -1)}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text transition hover:border-text-muted/60 disabled:opacity-40"
+                            >
+                              −
+                            </button>
+                          )}
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            aria-label={`Marcador de ${label}`}
+                            value={score}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onChange={(e) => onScoreChange(e.target.value)}
+                            maxLength={16}
+                            placeholder="0"
+                            className={`rounded-lg border border-border bg-surface-elevated py-1.5 text-center text-xs tabular-nums text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none ${
+                              bestOf > 1 ? 'w-11 px-1' : 'w-14 px-2'
+                            }`}
+                          />
+                          {bestOf > 1 && (
+                            <button
+                              type="button"
+                              aria-label={`Sumar punto a ${label}`}
+                              onClick={() => stepScore(side, 1)}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text transition hover:border-text-muted/60"
+                            >
+                              +
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
+
+                  {reportingAllowsDraw && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPickedIsDraw(true);
+                        setPickedWinnerId('');
+                      }}
+                      className={`w-full rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                        pickedIsDraw
+                          ? 'border-accent-bright bg-accent/15 text-text'
+                          : 'border-border bg-bg/60 text-text-muted hover:text-text'
+                      }`}
+                    >
+                      {pickedIsDraw ? 'Empate ✓' : 'Empate'}
+                    </button>
+                  )}
+
+                  {seriesWarning && (
+                    <p className="px-0.5 text-[11px] text-negative">
+                      {seriesWarning}
+                    </p>
+                  )}
                 </div>
 
                 <button
                   type="submit"
-                  disabled={savingMatch || !pickedWinnerId}
+                  disabled={savingMatch || (!pickedWinnerId && !pickedIsDraw)}
                   className="w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
                 >
                   {savingMatch ? 'Guardando...' : 'Guardar resultado'}
@@ -1700,10 +2016,25 @@ export function TournamentDetailView({
           document.body
         )}
 
+      {canEditStructure && (
+        <EditTournamentBracketModal
+          open={editBracketOpen}
+          tournament={tournament}
+          matches={matches}
+          members={members}
+          onSaved={reload}
+          onClose={() => setEditBracketOpen(false)}
+        />
+      )}
+
       <ConfirmDialog
         open={reopenOpen}
         title="Reabrir torneo"
-        description="La final vuelve a quedar pendiente para poder corregir resultados."
+        description={
+          isBracketLike
+            ? 'La final vuelve a quedar pendiente para poder corregir resultados.'
+            : 'El torneo vuelve a quedar en curso para poder editar resultados.'
+        }
         confirmLabel="Sí, reabrir"
         tone="neutral"
         loading={reopening}

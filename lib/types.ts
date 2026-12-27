@@ -192,18 +192,65 @@ export type GameMatch = {
   updated_at: string;
 };
 
-export type TournamentMode = 'bracket' | 'quick';
+export type TournamentMode =
+  | 'bracket'
+  | 'league'
+  | 'swiss'
+  | 'ranking'
+  | 'quick';
 export type TournamentEntryType = 'solo' | 'team';
 export type TournamentStatus = 'active' | 'completed';
 export type TournamentSeeding = 'random' | 'manual';
 export type TournamentBracketStyle = 'single' | 'double';
+export type TournamentStage = 'main' | 'swiss' | 'playoffs';
 export type TournamentBracketSide =
   | 'winners'
   | 'losers'
   | 'grand_final'
   | 'grand_final_reset'
-  | 'third_place';
+  | 'third_place'
+  | 'league'
+  | 'swiss';
 export type TournamentMatchStatus = 'pending' | 'completed' | 'bye';
+
+export type LeagueSettings = {
+  legs?: 1 | 2;
+  allow_draws?: boolean;
+};
+
+export type SwissMode = 'worlds' | 'fixed';
+
+export type SwissSettings = {
+  swiss_mode?: SwissMode;
+  wins_to_advance?: number;
+  losses_to_eliminate?: number;
+  total_rounds?: number;
+  allow_draws?: boolean;
+  playoff_size?: 0 | 2 | 4 | 8;
+  has_third_place?: boolean;
+};
+
+export type RankingSettings = {
+  show_score_label?: boolean;
+  score_label?: string | null;
+};
+
+export type TournamentSeriesBestOf = 1 | 3 | 5;
+
+export type SeriesSettings = {
+  default_best_of?: TournamentSeriesBestOf;
+};
+
+export type TournamentFormatSettings = LeagueSettings &
+  SwissSettings &
+  RankingSettings &
+  SeriesSettings;
+
+export type TournamentStandingEntry = {
+  entrant_id: string;
+  rank: number;
+  score_text: string | null;
+};
 
 export type TournamentEntrant = {
   id: string;
@@ -225,6 +272,9 @@ export type Tournament = {
   bracket_style: TournamentBracketStyle;
   has_third_place: boolean;
   grand_final_reset: boolean;
+  format_settings: TournamentFormatSettings;
+  current_stage: TournamentStage;
+  standings: TournamentStandingEntry[] | null;
   bracket_size: number | null;
   total_rounds: number | null;
   entrants: TournamentEntrant[];
@@ -251,8 +301,91 @@ export type TournamentMatch = {
   slot_b_is_bye: boolean;
   score_a: string | null;
   score_b: string | null;
+  best_of: number | null;
   winner_entrant_id: string | null;
   is_bye: boolean;
+  is_draw: boolean;
   status: TournamentMatchStatus;
   updated_at: string;
+};
+
+export type LinkGuestAction = 'update' | 'skip';
+
+export type LinkGuestPreviewTournament = {
+  id: string;
+  name: string;
+  game_name: string;
+  played_at: string;
+  status: TournamentStatus;
+  entry_type: TournamentEntryType;
+  matched_names: string[];
+  is_champion: boolean;
+  action: LinkGuestAction;
+  skip_reason: 'already_in_tournament' | 'already_in_same_team' | null;
+  warn_multiple_teams: boolean;
+};
+
+export type LinkGuestPreviewMatch = {
+  id: string;
+  game_name: string;
+  format: GameFormat;
+  played_at: string;
+  outcome: GameOutcome;
+  matched_names: string[];
+  action: LinkGuestAction;
+  skip_reason: 'already_in_match' | null;
+};
+
+export type LinkGuestPreviewDraw = {
+  id: string;
+  title: string;
+  created_at: string;
+  is_winner: boolean;
+  matched_names: string[];
+  action: LinkGuestAction;
+  skip_reason: 'already_in_draw' | null;
+};
+
+export type LinkGuestPreviewSummary = {
+  update_total: number;
+  skipped_total: number;
+  tournaments_update: number;
+  tournaments_skipped: number;
+  matches_update: number;
+  matches_skipped: number;
+  draws_update: number;
+  draws_skipped: number;
+};
+
+export type LinkGuestPreview = {
+  target_member: {
+    id: string;
+    display_name: string;
+  };
+  guest_name: string;
+  guest_key: string;
+  summary: LinkGuestPreviewSummary;
+  tournaments: LinkGuestPreviewTournament[];
+  matches: LinkGuestPreviewMatch[];
+  draws: LinkGuestPreviewDraw[];
+};
+
+export type LinkGuestResult = {
+  updated_total: number;
+  skipped_total: number;
+  tournaments_update: number;
+  tournaments_skipped: number;
+  matches_update: number;
+  matches_skipped: number;
+  draws_update: number;
+  draws_skipped: number;
+};
+
+export type UnlinkedGuestGroup = {
+  key: string;
+  displayName: string;
+  tournaments: number;
+  matches: number;
+  draws: number;
+  total: number;
 };

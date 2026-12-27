@@ -1,0 +1,330 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { formatEntrantName } from '../../lib/games';
+import { ensureAnonymousSession, supabase } from '../../lib/supabase';
+import type {
+  Member,
+  Tournament,
+  TournamentEntrant,
+  TournamentStandingEntry,
+} from '../../lib/types';
+import { getErrorMessage } from '../../lib/utils';
+import { MemberAvatar } from '../ui/MemberAvatar';
+
+type RankingDraftRow = {
+  entrant_id: string;
+  tiedWithPrev: boolean;
+  score_text: string;
+};
+
+type RankingTournamentSectionProps = {
+  tournament: Tournament;
+  memberById: Map<string, Member>;
+  entrantById: Map<string, TournamentEntrant>;
+  isCreator: boolean;
+  onUpdated: (tournament: Tournament) => void;
+};
+
+function buildInitialDraft(tournament: Tournament): RankingDraftRow[] {
+  const source: TournamentStandingEntry[] =
+    tournament.standings && tournament.standings.length === tournament.entrants.length
+      ? tournament.standings
+      : tournament.entrants.map((ent, idx) => ({
+          entrant_id: ent.id,
+          rank: idx + 1,
+          score_text: null,
+        }));
+
+  return source.map((row, idx) => ({
+    entrant_id: row.entrant_id,
+    tiedWithPrev: idx > 0 && row.rank === source[idx - 1].rank,
+    score_text: row.score_text ?? '',
+  }));
+}
+
+export function RankingTournamentSection({
+  tournament,
+  memberById,
+  entrantById,
+  isCreator,
+  onUpdated,
+}: RankingTournamentSectionProps) {
+  const [rows, setRows] = useState<RankingDraftRow[]>(() =>
+    buildInitialDraft(tournament)
+  );
+  const [saving, setSaving] = useState<'draft' | 'finalize' | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRows(buildInitialDraft(tournament));
+    setError(null);
+  }, [tournament]);
+
+  const computedRows = useMemo(() => {
+    let currentRank = 1;
+    return rows.map((row, idx) => {
+      if (idx === 0) {
+        currentRank = 1;
+      } else if (!row.tiedWithPrev) {
+        currentRank = idx + 1;
+      }
+      return {
+        ...row,
+        rank: currentRank,
+      };
+    });
+  }, [rows]);
+
+  const firstPlaceCount = useMemo(
+    () => computedRows.filter((r) => r.rank === 1).length,
+    [computedRows]
+  );
+
+  const showScoreCol = Boolean(tournament.format_settings?.show_score_label);
+  const scorePlaceholder =
+    tournament.format_settings?.score_label?.trim() || 'Nota';
+  const canEdit = isCreator && tournament.status === 'active';
+
+  function moveRow(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= rows.length) return;
+    setSavedNotice(null);
+    setError(null);
+    setRows((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next.map((r, i) => (i === 0 ? { ...r, tiedWithPrev: false } : r));
+    });
+  }
+
+  function toggleTie(index: number) {
+    if (index <= 0) return;
+    setSavedNotice(null);
+    setError(null);
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === index ? { ...r, tiedWithPrev: !r.tiedWithPrev } : r
+      )
+    );
+  }
+
+  function updateScore(index: number, value: string) {
+    setSavedNotice(null);
+    setRows((prev) =>
+      prev.map((r, i) => (i === index ? { ...r, score_text: value } : r))
+    );
+  }
+
+  async function handleSave(finalize: boolean) {
+    if (!supabase) return;
+    if (finalize && firstPlaceCount !== 1) {
+      setError('Definí un único 1° puesto (sin empate) antes de finalizar.');
+      return;
+    }
+
+    try {
+      setSaving(finalize ? 'finalize' : 'draft');
+      setError(null);
+      setSavedNotice(null);
+
+      await ensureAnonymousSession();
+
+      const payload = computedRows.map((r) => ({
+        entrant_id: r.entrant_id,
+        rank: r.rank,
+        score_text: r.score_text.trim() || null,
+      }));
+
+      const { data, error: rpcError } = await supabase.rpc(
+        'save_ranking_standings',
+        {
+          p_tournament_id: tournament.id,
+          p_standings: payload,
+          p_finalize: finalize,
+        }
+      );
+
+      if (rpcError) throw rpcError;
+
+      onUpdated(data as Tournament);
+      if (!finalize) {
+        setSavedNotice('Borrador guardado');
+        setTimeout(() => setSavedNotice(null), 2000);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo guardar la clasificación.'));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      {error && (
+        <div className="rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-accent-bright">
+          {error}
+        </div>
+      )}
+
+      {savedNotice && (
+        <div className="rounded-xl border border-positive/40 bg-positive/10 px-3.5 py-2 text-xs text-text">
+          {savedNotice}
+        </div>
+      )}
+
+      <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+        <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-bg/40 px-3.5 py-2 text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+          <div className="flex items-center gap-2.5">
+            <span className="w-5 text-center">#</span>
+            <span>
+              {tournament.entry_type === 'team' ? 'Equipo' : 'Participante'}
+            </span>
+          </div>
+          {showScoreCol && (
+            <span className="shrink-0">{scorePlaceholder}</span>
+          )}
+        </div>
+
+        <ul className="divide-y divide-border/70">
+          {computedRows.map((row, idx) => {
+            const entrant = entrantById.get(row.entrant_id);
+            const firstPlayer = entrant?.players[0];
+            const isSoloGuest =
+              tournament.entry_type === 'solo' &&
+              firstPlayer?.member_id === null;
+            const claimed =
+              !firstPlayer || firstPlayer.member_id === null
+                ? false
+                : (memberById.get(firstPlayer.member_id)?.user_id ?? null) !==
+                  null;
+
+            return (
+              <li
+                key={row.entrant_id}
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span
+                    className={`w-5 shrink-0 text-center font-display text-xs font-bold tabular-nums ${
+                      row.rank === 1 ? 'text-accent-bright' : 'text-text-muted'
+                    }`}
+                  >
+                    {row.rank}
+                  </span>
+
+                  {firstPlayer && (
+                    <MemberAvatar
+                      name={firstPlayer.display_name}
+                      seed={firstPlayer.member_id ?? firstPlayer.display_name}
+                      size="xs"
+                      claimed={claimed}
+                    />
+                  )}
+
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-xs font-semibold text-text">
+                      {formatEntrantName(entrant, memberById)}
+                    </span>
+                    {isSoloGuest && (
+                      <span className="shrink-0 text-[10px] text-text-muted">
+                        Inv.
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {showScoreCol &&
+                    (canEdit ? (
+                      <input
+                        type="text"
+                        aria-label={`${scorePlaceholder} de ${formatEntrantName(entrant, memberById)}`}
+                        value={row.score_text}
+                        onChange={(e) => updateScore(idx, e.target.value)}
+                        maxLength={24}
+                        placeholder={scorePlaceholder}
+                        className="w-20 rounded-lg border border-border bg-surface-elevated px-2 py-1 text-right text-xs tabular-nums text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
+                      />
+                    ) : row.score_text ? (
+                      <span className="text-xs font-medium tabular-nums text-text-muted">
+                        {row.score_text}
+                      </span>
+                    ) : null)}
+
+                  {canEdit && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        aria-label="Empatar con el de arriba"
+                        title="Empatar con el de arriba"
+                        onClick={() => toggleTie(idx)}
+                        className={`flex h-7 w-6 items-center justify-center rounded-md border text-[11px] font-bold transition disabled:invisible ${
+                          row.tiedWithPrev
+                            ? 'border-accent-bright bg-accent/15 text-accent-bright'
+                            : 'border-border bg-bg/60 text-text-muted hover:text-text'
+                        }`}
+                      >
+                        =
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        aria-label="Subir puesto"
+                        onClick={() => moveRow(idx, -1)}
+                        className="flex h-7 w-6 items-center justify-center rounded-md border border-border bg-bg/60 text-xs text-text-muted transition hover:text-text disabled:opacity-30"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === rows.length - 1}
+                        aria-label="Bajar puesto"
+                        onClick={() => moveRow(idx, 1)}
+                        className="flex h-7 w-6 items-center justify-center rounded-md border border-border bg-bg/60 text-xs text-text-muted transition hover:text-text disabled:opacity-30"
+                      >
+                        ↓
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {canEdit && (
+        <div className="space-y-2">
+          {firstPlaceCount !== 1 && (
+            <p className="text-[11px] text-negative">
+              Hay empate en el 1° puesto. Desempatá antes de finalizar.
+            </p>
+          )}
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={saving !== null}
+              onClick={() => handleSave(false)}
+              className="flex-1 rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-xs font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-50"
+            >
+              {saving === 'draft' ? 'Guardando...' : 'Guardar borrador'}
+            </button>
+            <button
+              type="button"
+              disabled={saving !== null || firstPlaceCount !== 1}
+              onClick={() => handleSave(true)}
+              className="flex-1 rounded-xl bg-accent px-3.5 py-2.5 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {saving === 'finalize' ? 'Finalizando...' : 'Finalizar torneo'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

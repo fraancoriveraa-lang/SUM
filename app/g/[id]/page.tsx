@@ -10,7 +10,7 @@ import {
   calculateTitleRanking,
   formatMatchResultSummary,
   getTournamentActiveStatusLabel,
-  getTournamentChampionName,
+  getTournamentChampionSummary,
   getTournamentShortTag,
   sortTournaments,
 } from '../../../lib/games';
@@ -192,7 +192,7 @@ export default function GroupHomePage() {
   );
   const topTournament = orderedTournaments[0] ?? null;
   const topTournamentChamp = topTournament
-    ? getTournamentChampionName(topTournament, memberById)
+    ? getTournamentChampionSummary(topTournament, memberById)
     : null;
   const topTournamentTag = topTournament
     ? getTournamentShortTag(topTournament)
@@ -471,9 +471,9 @@ export default function GroupHomePage() {
                   </span>
                 ) : topTournamentChamp ? (
                   <span>
-                    Campeón:{' '}
+                    {topTournamentChamp.label}:{' '}
                     <strong className="font-semibold text-text">
-                      {topTournamentChamp}
+                      {topTournamentChamp.names}
                     </strong>
                   </span>
                 ) : (
@@ -601,7 +601,7 @@ export default function GroupHomePage() {
                 </span>
               ) : topTournamentChamp ? (
                 <span className="font-medium text-text">
-                  Campeón: {topTournamentChamp}
+                  {topTournamentChamp.label}: {topTournamentChamp.names}
                 </span>
               ) : (
                 <span>Finalizado</span>

@@ -15,14 +15,17 @@ import {
   computeGroupStandings,
   computeLeagueStandings,
   computeSwissStandings,
+  countSeriesWinsFromGames,
   formatEntrantName,
+  formatMatchGamesSummary,
   formatMatchSeriesTag,
   getGroupLabel,
   getLosersRoundLabel,
   getMatchBestOf,
   getRoundLabel,
   getTournamentActiveStatusLabel,
-  getTournamentChampionName,
+  getTournamentChampionEntrants,
+  getTournamentChampionSummary,
   getTournamentDefaultBestOf,
   getTournamentFormatLabel,
   getTournamentMatchLabel,
@@ -41,6 +44,7 @@ import type {
   Tournament,
   TournamentEntrant,
   TournamentMatch,
+  TournamentMatchGameWinner,
   TournamentSeriesBestOf,
 } from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
@@ -55,6 +59,12 @@ import { SwissTournamentSection } from './SwissTournamentSection';
 
 type BracketViewMode = 'rounds' | 'tree';
 type DoubleSectionTab = 'winners' | 'losers' | 'final';
+
+type DraftSeriesGame = {
+  score_a: string;
+  score_b: string;
+  winner: TournamentMatchGameWinner;
+};
 
 export function TournamentDetailView({
   tournamentId,
@@ -94,6 +104,8 @@ export function TournamentDetailView({
   const [scoreA, setScoreA] = useState('0');
   const [scoreB, setScoreB] = useState('0');
   const [bestOf, setBestOf] = useState<TournamentSeriesBestOf>(1);
+  const [seriesGlobalOnly, setSeriesGlobalOnly] = useState(false);
+  const [gameRows, setGameRows] = useState<DraftSeriesGame[]>([]);
   const [savingMatch, setSavingMatch] = useState(false);
   const [matchError, setMatchError] = useState<string | null>(null);
 
@@ -172,24 +184,6 @@ export function TournamentDetailView({
         .reduce((max, m) => Math.max(max, m.round), 0),
     [matches]
   );
-
-  const seriesWarning = useMemo(() => {
-    if (bestOf <= 1) return null;
-    if (!pickedWinnerId && !pickedIsDraw) return null;
-    const numA = parseScoreOrZero(scoreA);
-    const numB = parseScoreOrZero(scoreB);
-    if (numA === null || numB === null) return null;
-    if (numA < 0 || numB < 0) return null;
-    const targetWins = Math.ceil(bestOf / 2);
-    const maxWins = Math.max(numA, numB);
-    if (maxWins > targetWins || numA + numB > bestOf) {
-      return `El marcador supera un Bo${bestOf}.`;
-    }
-    if (!pickedIsDraw && maxWins < targetWins) {
-      return `Faltan victorias para completar un Bo${bestOf}.`;
-    }
-    return null;
-  }, [bestOf, pickedWinnerId, pickedIsDraw, scoreA, scoreB]);
 
   const isBracketLike =
     tournament?.mode === 'bracket' ||
@@ -431,10 +425,9 @@ export function TournamentDetailView({
       tournament.current_stage === 'playoffs');
   const defaultSeriesBestOf = getTournamentDefaultBestOf(tournament);
 
-  const championName = getTournamentChampionName(tournament, memberById);
-  const championEntrant = tournament.champion_entrant_id
-    ? (entrantById.get(tournament.champion_entrant_id) ?? null)
-    : null;
+  const championSummary = getTournamentChampionSummary(tournament, memberById);
+  const championEntrants = getTournamentChampionEntrants(tournament);
+  const championName = championSummary?.names ?? null;
   const podium = getTournamentPodium(tournament, matches, memberById);
   const secondName = podium.secondId
     ? formatEntrantName(entrantById.get(podium.secondId), memberById)
@@ -475,9 +468,32 @@ export function TournamentDetailView({
     setReportingMatch(match);
     setPickedIsDraw(Boolean(match.is_draw));
     setPickedWinnerId(match.is_draw ? '' : (match.winner_entrant_id ?? ''));
-    setBestOf(getMatchBestOf(match, tournament));
-    setScoreA(match.status === 'completed' ? (match.score_a ?? '0') : '0');
-    setScoreB(match.status === 'completed' ? (match.score_b ?? '0') : '0');
+    const nextBestOf = getMatchBestOf(match, tournament);
+    setBestOf(nextBestOf);
+    const existingGames = Array.isArray(match.games) ? match.games : [];
+    const openGlobalOnly =
+      nextBestOf === 1 ||
+      (match.status === 'completed' && existingGames.length === 0);
+    setSeriesGlobalOnly(openGlobalOnly);
+    setGameRows(
+      existingGames.length > 0
+        ? existingGames.map((g) => ({
+            score_a: g.score_a || '0',
+            score_b: g.score_b || '0',
+            winner: g.winner ?? null,
+          }))
+        : [{ score_a: '0', score_b: '0', winner: null }]
+    );
+    setScoreA(
+      match.status === 'completed' || existingGames.length > 0
+        ? (match.score_a ?? '0')
+        : '0'
+    );
+    setScoreB(
+      match.status === 'completed' || existingGames.length > 0
+        ? (match.score_b ?? '0')
+        : '0'
+    );
   }
 
   function applyScoreAutoPick(nextA: string, nextB: string) {
@@ -524,6 +540,129 @@ export function TournamentDetailView({
     }
   }
 
+  function syncSeriesFromGames(nextRows: DraftSeriesGame[]) {
+    if (!reportingMatch) return;
+    const { winsA, winsB } = countSeriesWinsFromGames(nextRows);
+    setScoreA(String(winsA));
+    setScoreB(String(winsB));
+    if (winsA > winsB && reportingMatch.entrant_a_id) {
+      setPickedIsDraw(false);
+      setPickedWinnerId(reportingMatch.entrant_a_id);
+    } else if (winsB > winsA && reportingMatch.entrant_b_id) {
+      setPickedIsDraw(false);
+      setPickedWinnerId(reportingMatch.entrant_b_id);
+    } else if (winsA === winsB && winsA > 0 && reportingAllowsDraw) {
+      setPickedIsDraw(true);
+      setPickedWinnerId('');
+    }
+  }
+
+  function handleGameScoreChange(
+    idx: number,
+    side: 'a' | 'b',
+    rawValue: string
+  ) {
+    const nextRows = gameRows.map((row, i) => {
+      if (i !== idx) return row;
+      const nextA = side === 'a' ? rawValue : row.score_a;
+      const nextB = side === 'b' ? rawValue : row.score_b;
+      const numA = parseScoreOrZero(nextA);
+      const numB = parseScoreOrZero(nextB);
+      let nextWinner: TournamentMatchGameWinner = row.winner;
+      if (numA !== null && numB !== null) {
+        if (numA > numB) nextWinner = 'a';
+        else if (numB > numA) nextWinner = 'b';
+        else nextWinner = null;
+      }
+      return {
+        score_a: nextA,
+        score_b: nextB,
+        winner: nextWinner,
+      };
+    });
+    setGameRows(nextRows);
+    syncSeriesFromGames(nextRows);
+  }
+
+  function handleGameWinnerPick(idx: number, side: 'a' | 'b') {
+    const nextRows = gameRows.map((row, i) => {
+      if (i !== idx) return row;
+      return {
+        ...row,
+        winner: (row.winner === side ? null : side) as TournamentMatchGameWinner,
+      };
+    });
+    setGameRows(nextRows);
+    syncSeriesFromGames(nextRows);
+  }
+
+  function handleAddGameRow() {
+    if (gameRows.length >= bestOf) return;
+    setGameRows((prev) => [
+      ...prev,
+      { score_a: '0', score_b: '0', winner: null },
+    ]);
+  }
+
+  function handleRemoveGameRow(idx: number) {
+    if (gameRows.length <= 1) return;
+    const nextRows = gameRows.filter((_, i) => i !== idx);
+    setGameRows(nextRows);
+    syncSeriesFromGames(nextRows);
+  }
+
+  function buildGamesPayload(): {
+    game: number;
+    score_a: string;
+    score_b: string;
+    winner: TournamentMatchGameWinner;
+  }[] {
+    if (bestOf <= 1 || seriesGlobalOnly) return [];
+    return gameRows.map((g, idx) => ({
+      game: idx + 1,
+      score_a: g.score_a.trim() === '' ? '0' : g.score_a.trim(),
+      score_b: g.score_b.trim() === '' ? '0' : g.score_b.trim(),
+      winner: g.winner,
+    }));
+  }
+
+  async function handleSavePartialProgress() {
+    if (!supabase || !reportingMatch) return;
+    const gamesPayload = buildGamesPayload();
+    if (gamesPayload.length === 0) return;
+
+    try {
+      setSavingMatch(true);
+      setMatchError(null);
+
+      await ensureAnonymousSession();
+
+      const { winsA, winsB } = countSeriesWinsFromGames(gameRows);
+
+      const { error: rpcError } = await supabase.rpc(
+        'report_tournament_match',
+        {
+          p_match_id: reportingMatch.id,
+          p_winner_entrant_id: null,
+          p_score_a: String(winsA),
+          p_score_b: String(winsB),
+          p_is_draw: false,
+          p_best_of: bestOf,
+          p_games: gamesPayload,
+        }
+      );
+
+      if (rpcError) throw rpcError;
+
+      setReportingMatch(null);
+      await reload();
+    } catch (err) {
+      setMatchError(getErrorMessage(err, 'No se pudo guardar el avance.'));
+    } finally {
+      setSavingMatch(false);
+    }
+  }
+
   async function handleSaveMatchResult(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!supabase || !reportingMatch) return;
@@ -544,6 +683,7 @@ export function TournamentDetailView({
 
       const normalizedA = scoreA.trim() === '' ? '0' : scoreA.trim();
       const normalizedB = scoreB.trim() === '' ? '0' : scoreB.trim();
+      const gamesPayload = buildGamesPayload();
 
       const { error: rpcError } = await supabase.rpc(
         'report_tournament_match',
@@ -554,6 +694,7 @@ export function TournamentDetailView({
           p_score_b: normalizedB,
           p_is_draw: pickedIsDraw,
           p_best_of: bestOf,
+          p_games: gamesPayload,
         }
       );
 
@@ -585,6 +726,7 @@ export function TournamentDetailView({
           p_score_b: null,
           p_is_draw: false,
           p_best_of: null,
+          p_games: [],
         }
       );
 
@@ -769,13 +911,27 @@ export function TournamentDetailView({
         }
       }
     } else if (tournament.mode === 'groups_knockout') {
-      if (championName) {
-        lines.push(`1° ${championName}`);
+      if (championSummary) {
+        const finalMatch =
+          grandFinalResetMatch ??
+          grandFinalMatch ??
+          matches.find(
+            (m) =>
+              m.bracket_side === 'winners' &&
+              m.round === totalWinnersRounds &&
+              m.status === 'completed'
+          );
+        const finalGames = formatMatchGamesSummary(finalMatch?.games);
+        lines.push(
+          championSummary.isCoChampion
+            ? `${championSummary.label}: ${championSummary.names}`
+            : `1° ${championSummary.names}${finalGames ? ` (${finalGames})` : ''}`
+        );
         if (secondName) lines.push(`2° ${secondName}`);
         if (thirdName) lines.push(`3° ${thirdName}`);
       } else if (tournament.current_stage === 'playoffs') {
         lines.push(
-          `Playoffs · Top ${tournament.bracket_size ?? tournament.format_settings?.playoff_size ?? ''}`
+          `Playoffs · Top ${tournament.format_settings?.playoff_size ?? tournament.bracket_size ?? ''}`
         );
         if (thirdName) lines.push(`3° ${thirdName}`);
       } else {
@@ -810,6 +966,9 @@ export function TournamentDetailView({
         }
       }
     } else if (tournament.mode === 'ranking') {
+      if (championSummary) {
+        lines.push(`${championSummary.label}: ${championSummary.names}`);
+      }
       const list = tournament.standings ?? [];
       for (const row of list.slice(0, 5)) {
         const label = formatEntrantName(
@@ -822,8 +981,22 @@ export function TournamentDetailView({
             : `${row.rank}° ${label}`
         );
       }
-    } else if (championName) {
-      lines.push(`1° ${championName}`);
+    } else if (championSummary) {
+      const finalMatch =
+        grandFinalResetMatch ??
+        grandFinalMatch ??
+        matches.find(
+          (m) =>
+            m.bracket_side === 'winners' &&
+            m.round === totalWinnersRounds &&
+            m.status === 'completed'
+        );
+      const finalGames = formatMatchGamesSummary(finalMatch?.games);
+      lines.push(
+        championSummary.isCoChampion
+          ? `${championSummary.label}: ${championSummary.names}`
+          : `1° ${championSummary.names}${finalGames ? ` (${finalGames})` : ''}`
+      );
       if (secondName) lines.push(`2° ${secondName}`);
       if (thirdName) lines.push(`3° ${thirdName}`);
     } else {
@@ -945,13 +1118,15 @@ export function TournamentDetailView({
       : null;
 
     const seriesTag = formatMatchSeriesTag(match);
+    const gamesSummary = formatMatchGamesSummary(match.games);
+    const hasPartialProgress = !isCompleted && Boolean(gamesSummary);
 
     const innerContent = (
       <>
-        {(tag || seriesTag) && (
+        {(tag || seriesTag || hasPartialProgress) && (
           <div className="mb-1.5 flex items-center justify-between gap-1.5">
             <span className="truncate text-[10px] font-semibold tracking-wide text-text-muted uppercase">
-              {tag ?? ''}
+              {tag ?? (hasPartialProgress ? 'En juego' : '')}
             </span>
             {seriesTag && (
               <span className="shrink-0 rounded border border-border/80 bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-text-muted">
@@ -1022,6 +1197,12 @@ export function TournamentDetailView({
             )}
           </div>
         </div>
+
+        {!compact && gamesSummary && (
+          <p className="mt-1.5 truncate text-[11px] tabular-nums text-text-muted">
+            ({gamesSummary})
+          </p>
+        )}
 
         {footerText && (
           <div className="mt-1.5 flex items-center justify-between text-[10px] text-text-muted">
@@ -1432,32 +1613,40 @@ export function TournamentDetailView({
           </div>
         </div>
 
-        {championName && (
+        {championSummary && (
           <div className="mt-3.5 space-y-2 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2.5">
-                {championEntrant?.players[0] && (
-                  <MemberAvatar
-                    name={championEntrant.players[0].display_name}
-                    seed={
-                      championEntrant.players[0].member_id ??
-                      championEntrant.players[0].display_name
-                    }
-                    size="xs"
-                    claimed={
-                      championEntrant.players[0].member_id === null
-                        ? false
-                        : (memberById.get(championEntrant.players[0].member_id)
-                            ?.user_id ?? null) !== null
-                    }
-                  />
+                {championEntrants.length > 0 && (
+                  <div className="flex shrink-0 -space-x-1.5">
+                    {championEntrants.slice(0, 3).map((ce) => {
+                      const fp = ce.players[0];
+                      if (!fp) return null;
+                      return (
+                        <MemberAvatar
+                          key={ce.id}
+                          name={fp.display_name}
+                          seed={fp.member_id ?? fp.display_name}
+                          size="xs"
+                          claimed={
+                            fp.member_id === null
+                              ? false
+                              : (memberById.get(fp.member_id)?.user_id ??
+                                  null) !== null
+                          }
+                        />
+                      );
+                    })}
+                  </div>
                 )}
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold tracking-wide text-accent-bright uppercase">
-                    1° Campeón
+                    {championSummary.isCoChampion
+                      ? '1° Co-campeones'
+                      : '1° Campeón'}
                   </p>
                   <p className="truncate font-display text-sm font-bold text-text">
-                    {championName}
+                    {championSummary.names}
                   </p>
                 </div>
               </div>
@@ -1717,7 +1906,20 @@ export function TournamentDetailView({
                           type="button"
                           role="tab"
                           aria-selected={bestOf === opt.value}
-                          onClick={() => setBestOf(opt.value)}
+                          onClick={() => {
+                            setBestOf(opt.value);
+                            if (opt.value === 1) {
+                              setSeriesGlobalOnly(true);
+                            } else {
+                              setSeriesGlobalOnly(false);
+                              setGameRows((prev) => {
+                                const sliced = prev.slice(0, opt.value);
+                                return sliced.length > 0
+                                  ? sliced
+                                  : [{ score_a: '0', score_b: '0', winner: null }];
+                              });
+                            }
+                          }}
                           className={`rounded-md px-2.5 py-1 font-semibold transition ${
                             bestOf === opt.value
                               ? 'bg-surface-elevated text-text'
@@ -1730,9 +1932,15 @@ export function TournamentDetailView({
                     </div>
                   </div>
                   {bestOf > 1 && (
-                    <p className="text-right text-[10px] tabular-nums text-text-muted">
-                      Gana con {Math.ceil(bestOf / 2)} victorias
-                    </p>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setSeriesGlobalOnly((prev) => !prev)}
+                        className="text-[11px] font-medium text-text-muted underline decoration-border underline-offset-2 transition hover:text-text"
+                      >
+                        {seriesGlobalOnly ? 'Cargar por partido' : 'Solo global'}
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -1757,6 +1965,7 @@ export function TournamentDetailView({
                     const parsedCurrent = parseScoreOrZero(score);
                     const canDecrement =
                       parsedCurrent === null ? false : parsedCurrent > 0;
+                    const perGameMode = bestOf > 1 && !seriesGlobalOnly;
 
                     return (
                       <div
@@ -1788,45 +1997,149 @@ export function TournamentDetailView({
                           </p>
                         </button>
 
-                        <div className="flex shrink-0 items-center gap-1">
-                          {bestOf > 1 && (
-                            <button
-                              type="button"
-                              aria-label={`Restar punto a ${label}`}
-                              disabled={!canDecrement}
-                              onClick={() => stepScore(side, -1)}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text transition hover:border-text-muted/60 disabled:opacity-40"
-                            >
-                              −
-                            </button>
-                          )}
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            aria-label={`Marcador de ${label}`}
-                            value={score}
-                            onFocus={(e) => e.currentTarget.select()}
-                            onChange={(e) => onScoreChange(e.target.value)}
-                            maxLength={16}
-                            placeholder="0"
-                            className={`rounded-lg border border-border bg-surface-elevated py-1.5 text-center text-xs tabular-nums text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none ${
-                              bestOf > 1 ? 'w-11 px-1' : 'w-14 px-2'
-                            }`}
-                          />
-                          {bestOf > 1 && (
-                            <button
-                              type="button"
-                              aria-label={`Sumar punto a ${label}`}
-                              onClick={() => stepScore(side, 1)}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text transition hover:border-text-muted/60"
-                            >
-                              +
-                            </button>
-                          )}
-                        </div>
+                        {perGameMode ? (
+                          <span className="w-8 shrink-0 text-center font-display text-base font-bold tabular-nums text-text">
+                            {score}
+                          </span>
+                        ) : (
+                          <div className="flex shrink-0 items-center gap-1">
+                            {bestOf > 1 && (
+                              <button
+                                type="button"
+                                aria-label={`Restar punto a ${label}`}
+                                disabled={!canDecrement}
+                                onClick={() => stepScore(side, -1)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text transition hover:border-text-muted/60 disabled:opacity-40"
+                              >
+                                −
+                              </button>
+                            )}
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`Marcador de ${label}`}
+                              value={score}
+                              onFocus={(e) => e.currentTarget.select()}
+                              onChange={(e) => onScoreChange(e.target.value)}
+                              maxLength={16}
+                              placeholder="0"
+                              className={`rounded-lg border border-border bg-surface-elevated py-1.5 text-center text-xs tabular-nums text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none ${
+                                bestOf > 1 ? 'w-11 px-1' : 'w-14 px-2'
+                              }`}
+                            />
+                            {bestOf > 1 && (
+                              <button
+                                type="button"
+                                aria-label={`Sumar punto a ${label}`}
+                                onClick={() => stepScore(side, 1)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-elevated text-xs font-semibold text-text transition hover:border-text-muted/60"
+                              >
+                                +
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
+
+                  {/* Filas por partido (Bo3 / Bo5 cuando no es Solo global) */}
+                  {bestOf > 1 && !seriesGlobalOnly && (
+                    <div className="space-y-2 rounded-xl border border-border bg-bg/50 p-3">
+                      <div className="flex items-center justify-between text-[11px] text-text-muted">
+                        <span>Partidos</span>
+                        <span className="tabular-nums">
+                          {gameRows.length}/{bestOf}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {gameRows.map((row, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center gap-1.5 text-xs"
+                          >
+                            <span className="w-6 shrink-0 text-[11px] font-medium tabular-nums text-text-muted">
+                              P{idx + 1}
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`Partido ${idx + 1} marcador A`}
+                              value={row.score_a}
+                              onFocus={(e) => e.currentTarget.select()}
+                              onChange={(e) =>
+                                handleGameScoreChange(idx, 'a', e.target.value)
+                              }
+                              maxLength={16}
+                              placeholder="0"
+                              className="w-11 shrink-0 rounded-lg border border-border bg-surface-elevated px-1.5 py-1 text-center text-xs tabular-nums text-text focus:border-accent-bright focus:outline-none"
+                            />
+                            <span className="text-[10px] text-text-muted">-</span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`Partido ${idx + 1} marcador B`}
+                              value={row.score_b}
+                              onFocus={(e) => e.currentTarget.select()}
+                              onChange={(e) =>
+                                handleGameScoreChange(idx, 'b', e.target.value)
+                              }
+                              maxLength={16}
+                              placeholder="0"
+                              className="w-11 shrink-0 rounded-lg border border-border bg-surface-elevated px-1.5 py-1 text-center text-xs tabular-nums text-text focus:border-accent-bright focus:outline-none"
+                            />
+                            <div className="ml-auto inline-flex shrink-0 rounded-lg border border-border bg-surface p-0.5 text-[10px]">
+                              <button
+                                type="button"
+                                aria-label={`Ganó A partido ${idx + 1}`}
+                                onClick={() => handleGameWinnerPick(idx, 'a')}
+                                className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                                  row.winner === 'a'
+                                    ? 'bg-accent text-accent-text'
+                                    : 'text-text-muted hover:text-text'
+                                }`}
+                              >
+                                A
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Ganó B partido ${idx + 1}`}
+                                onClick={() => handleGameWinnerPick(idx, 'b')}
+                                className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                                  row.winner === 'b'
+                                    ? 'bg-accent text-accent-text'
+                                    : 'text-text-muted hover:text-text'
+                                }`}
+                              >
+                                B
+                              </button>
+                            </div>
+                            {gameRows.length > 1 && (
+                              <button
+                                type="button"
+                                aria-label={`Quitar partido ${idx + 1}`}
+                                onClick={() => handleRemoveGameRow(idx)}
+                                className="shrink-0 px-0.5 text-xs text-text-muted hover:text-text"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {gameRows.length < bestOf && (
+                        <button
+                          type="button"
+                          onClick={handleAddGameRow}
+                          className="w-full rounded-lg border border-dashed border-border py-1.5 text-[11px] font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
+                        >
+                          + Partido {gameRows.length + 1}
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {reportingAllowsDraw && (
                     <button
@@ -1844,13 +2157,20 @@ export function TournamentDetailView({
                       {pickedIsDraw ? 'Empate ✓' : 'Empate'}
                     </button>
                   )}
-
-                  {seriesWarning && (
-                    <p className="px-0.5 text-[11px] text-negative">
-                      {seriesWarning}
-                    </p>
-                  )}
                 </div>
+
+                {bestOf > 1 &&
+                  !seriesGlobalOnly &&
+                  reportingMatch.status === 'pending' && (
+                    <button
+                      type="button"
+                      disabled={savingMatch}
+                      onClick={handleSavePartialProgress}
+                      className="w-full rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-50"
+                    >
+                      {savingMatch ? 'Guardando...' : 'Guardar avance'}
+                    </button>
+                  )}
 
                 <button
                   type="submit"
@@ -1860,14 +2180,17 @@ export function TournamentDetailView({
                   {savingMatch ? 'Guardando...' : 'Guardar resultado'}
                 </button>
 
-                {reportingMatch.status === 'completed' && (
+                {(reportingMatch.status === 'completed' ||
+                  reportingMatch.games.length > 0) && (
                   <button
                     type="button"
                     disabled={savingMatch}
                     onClick={handleUndoMatchResult}
                     className="w-full rounded-xl border border-border bg-surface-elevated px-4 py-2 text-xs font-medium text-text-muted transition hover:text-text disabled:opacity-50"
                   >
-                    Deshacer resultado
+                    {reportingMatch.status === 'completed'
+                      ? 'Deshacer resultado'
+                      : 'Borrar avance'}
                   </button>
                 )}
               </form>

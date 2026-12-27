@@ -10,8 +10,10 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  calculateBracketSize,
   computeGroupStandings,
   formatEntrantName,
+  formatMatchGamesSummary,
   formatMatchSeriesTag,
   getGroupLabel,
   proposeGroupPlayoffPairs,
@@ -116,19 +118,35 @@ export function GroupsKnockoutSection({
   const settings = tournament.format_settings ?? {};
   const groupCount = settings.group_count ?? 2;
   const qualifiersPerGroup = settings.qualifiers_per_group ?? 2;
-  const playoffSize =
-    (settings.playoff_size as 2 | 4 | 8 | 16 | undefined) ??
-    ((groupCount * qualifiersPerGroup) as 2 | 4 | 8 | 16);
+  const playoffSize = Math.max(
+    2,
+    Math.min(16, settings.playoff_size ?? groupCount * qualifiersPerGroup)
+  );
+  const playoffBracketSize = calculateBracketSize(playoffSize);
+  const playoffHasDirectPasses = playoffBracketSize > playoffSize;
 
   const isPlayoffsStage = tournament.current_stage === 'playoffs';
+  const prevStageRef = useRef<{ id: string; stage: Tournament['current_stage'] }>({
+    id: tournament.id,
+    stage: tournament.current_stage,
+  });
 
   useEffect(() => {
-    if (isPlayoffsStage) {
-      setViewTab('playoffs');
-    } else if (viewTab === 'playoffs') {
-      setViewTab('groups');
+    const prev = prevStageRef.current;
+    if (prev.id !== tournament.id) {
+      prevStageRef.current = { id: tournament.id, stage: tournament.current_stage };
+      setViewTab(tournament.current_stage === 'playoffs' ? 'playoffs' : 'groups');
+      return;
     }
-  }, [isPlayoffsStage, viewTab]);
+    if (prev.stage !== tournament.current_stage) {
+      prevStageRef.current = { id: tournament.id, stage: tournament.current_stage };
+      if (tournament.current_stage === 'playoffs') {
+        setViewTab('playoffs');
+      } else {
+        setViewTab('groups');
+      }
+    }
+  }, [tournament.id, tournament.current_stage]);
 
   const groupMatches = useMemo(
     () =>
@@ -375,7 +393,7 @@ export function GroupsKnockoutSection({
     setPlayoffsError(null);
     setConfirmDiscardPlayoffs(false);
     const proposed = proposeGroupPlayoffPairs(tournament, matches, memberById);
-    const initPairs = proposed.map((p) => ({ a: p.a, b: p.b }));
+    const initPairs = proposed.map((p) => ({ a: p.a ?? '', b: p.b ?? '' }));
     const initStyle: TournamentBracketStyle =
       playoffSize >= 4 &&
       (settings.playoff_bracket_style ?? tournament.bracket_style) === 'double'
@@ -413,16 +431,19 @@ export function GroupsKnockoutSection({
     setPlayoffsError(null);
     setPlayoffPairs((prev) => {
       const oldValue = prev[pairIndex]?.[side] ?? '';
-      if (!newValue || oldValue === newValue) return prev;
+      if (oldValue === newValue) return prev;
+      if (!newValue && !playoffHasDirectPasses) return prev;
       const next = prev.map((p) => ({ ...p }));
-      for (let i = 0; i < next.length; i++) {
-        if (!(i === pairIndex && side === 'a') && next[i].a === newValue) {
-          next[i].a = oldValue;
-          break;
-        }
-        if (!(i === pairIndex && side === 'b') && next[i].b === newValue) {
-          next[i].b = oldValue;
-          break;
+      if (newValue !== '') {
+        for (let i = 0; i < next.length; i++) {
+          if (!(i === pairIndex && side === 'a') && next[i].a === newValue) {
+            next[i].a = oldValue;
+            break;
+          }
+          if (!(i === pairIndex && side === 'b') && next[i].b === newValue) {
+            next[i].b = oldValue;
+            break;
+          }
         }
       }
       next[pairIndex][side] = newValue;
@@ -430,8 +451,37 @@ export function GroupsKnockoutSection({
     });
   }
 
+  const playoffValidationIssue = useMemo(() => {
+    if (!playoffsModalOpen) return null;
+    const seen = new Set<string>();
+    for (const pair of playoffPairs) {
+      if (!pair.a && !pair.b) {
+        return 'Un cruce no puede quedar sin participantes de los dos lados.';
+      }
+      if (!playoffHasDirectPasses && (!pair.a || !pair.b)) {
+        return 'Todos los lugares de playoffs deben tener participante.';
+      }
+      if (pair.a) {
+        if (seen.has(pair.a)) return 'No podés repetir participantes en playoffs.';
+        seen.add(pair.a);
+      }
+      if (pair.b) {
+        if (seen.has(pair.b)) return 'No podés repetir participantes en playoffs.';
+        seen.add(pair.b);
+      }
+    }
+    if (seen.size !== playoffSize) {
+      return `Deben quedar ubicados exactamente ${playoffSize} clasificados.`;
+    }
+    return null;
+  }, [playoffsModalOpen, playoffPairs, playoffHasDirectPasses, playoffSize]);
+
   async function handleConfirmStartPlayoffs() {
     if (!supabase) return;
+    if (playoffValidationIssue) {
+      setPlayoffsError(playoffValidationIssue);
+      return;
+    }
     try {
       setStartingPlayoffs(true);
       setPlayoffsError(null);
@@ -444,7 +494,10 @@ export function GroupsKnockoutSection({
       const { error: rpcError } = await supabase.rpc('start_group_playoffs', {
         p_tournament_id: tournament.id,
         p_playoff_size: playoffSize,
-        p_round1_pairs: playoffPairs.map((p) => ({ a: p.a, b: p.b })),
+        p_round1_pairs: playoffPairs.map((p) => ({
+          a: p.a || null,
+          b: p.b || null,
+        })),
         p_bracket_style: effStyle,
         p_has_third_place:
           effStyle === 'single' && playoffSize >= 4 && playoffThird,
@@ -719,14 +772,21 @@ export function GroupsKnockoutSection({
                 !m.is_draw &&
                 m.winner_entrant_id === m.entrant_b_id;
               const seriesTag = formatMatchSeriesTag(m);
+              const gamesSummary = formatMatchGamesSummary(m.games);
+              const hasPartialProgress = !isCompleted && Boolean(gamesSummary);
 
               const inner = (
                 <>
-                  {seriesTag && (
-                    <div className="mb-1 flex items-center justify-end">
-                      <span className="rounded border border-border/80 bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-text-muted">
-                        {seriesTag}
+                  {(seriesTag || hasPartialProgress) && (
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+                        {hasPartialProgress ? 'En juego' : ''}
                       </span>
+                      {seriesTag && (
+                        <span className="rounded border border-border/80 bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-text-muted">
+                          {seriesTag}
+                        </span>
+                      )}
                     </div>
                   )}
                   <div className="divide-y divide-border/60">
@@ -792,6 +852,12 @@ export function GroupsKnockoutSection({
                       )}
                     </div>
                   </div>
+
+                  {gamesSummary && (
+                    <p className="mt-1.5 truncate text-[11px] tabular-nums text-text-muted">
+                      ({gamesSummary})
+                    </p>
+                  )}
 
                   {(m.is_draw || canEditGroupsStage) && (
                     <div className="mt-1.5 flex items-center justify-between text-[10px] text-text-muted">
@@ -1079,41 +1145,71 @@ export function GroupsKnockoutSection({
 
               <div className="space-y-3.5">
                 <div className="space-y-2 rounded-xl border border-border bg-bg/60 p-3">
-                  {playoffPairs.map((pair, idx) => (
-                    <div key={idx} className="flex items-center gap-1.5 text-xs">
-                      <select
-                        aria-label={`Playoff cruce ${idx + 1} lado A`}
-                        value={pair.a}
-                        onChange={(e) =>
-                          handleSwapPlayoffSlot(idx, 'a', e.target.value)
-                        }
-                        className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none"
-                      >
-                        {tournament.entrants.map((ent) => (
-                          <option key={ent.id} value={ent.id}>
-                            {formatEntrantName(ent, memberById)}
-                          </option>
-                        ))}
-                      </select>
-                      <span className="shrink-0 text-[10px] text-text-muted">
-                        vs
-                      </span>
-                      <select
-                        aria-label={`Playoff cruce ${idx + 1} lado B`}
-                        value={pair.b}
-                        onChange={(e) =>
-                          handleSwapPlayoffSlot(idx, 'b', e.target.value)
-                        }
-                        className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none"
-                      >
-                        {tournament.entrants.map((ent) => (
-                          <option key={ent.id} value={ent.id}>
-                            {formatEntrantName(ent, memberById)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  ))}
+                  {playoffHasDirectPasses && (
+                    <p className="text-[11px] text-text-muted">
+                      Llave de {playoffBracketSize} ({playoffBracketSize - playoffSize}{' '}
+                      {playoffBracketSize - playoffSize === 1
+                        ? 'pasa directo'
+                        : 'pasan directo'}
+                      )
+                    </p>
+                  )}
+                  {playoffPairs.map((pair, idx) => {
+                    const isDirectPass = Boolean(pair.a) !== Boolean(pair.b);
+                    return (
+                      <div key={idx}>
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <select
+                            aria-label={`Playoff cruce ${idx + 1} lado A`}
+                            value={pair.a}
+                            onChange={(e) =>
+                              handleSwapPlayoffSlot(idx, 'a', e.target.value)
+                            }
+                            className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none"
+                          >
+                            {playoffHasDirectPasses && (
+                              <option value="">Sin rival (pasa directo)</option>
+                            )}
+                            {tournament.entrants.map((ent) => (
+                              <option key={ent.id} value={ent.id}>
+                                {formatEntrantName(ent, memberById)}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="shrink-0 text-[10px] text-text-muted">
+                            vs
+                          </span>
+                          <select
+                            aria-label={`Playoff cruce ${idx + 1} lado B`}
+                            value={pair.b}
+                            onChange={(e) =>
+                              handleSwapPlayoffSlot(idx, 'b', e.target.value)
+                            }
+                            className="min-w-0 flex-1 rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-xs text-text focus:border-accent-bright focus:outline-none"
+                          >
+                            {playoffHasDirectPasses && (
+                              <option value="">Sin rival (pasa directo)</option>
+                            )}
+                            {tournament.entrants.map((ent) => (
+                              <option key={ent.id} value={ent.id}>
+                                {formatEntrantName(ent, memberById)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {isDirectPass && (
+                          <p className="mt-1 text-[10px] text-text-muted">
+                            Pasa directo a la siguiente ronda.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {playoffValidationIssue && (
+                    <p className="text-[11px] text-negative">
+                      {playoffValidationIssue}
+                    </p>
+                  )}
                 </div>
 
                 {playoffSize >= 4 && (

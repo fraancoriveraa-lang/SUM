@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   computeLeagueStandings,
   formatEntrantName,
+  formatMatchGamesSummary,
   formatMatchSeriesTag,
 } from '../../lib/games';
 import type {
@@ -305,14 +306,21 @@ export function LeagueTournamentSection({
               const winB =
                 isCompleted && !m.is_draw && m.winner_entrant_id === m.entrant_b_id;
               const seriesTag = formatMatchSeriesTag(m);
+              const gamesSummary = formatMatchGamesSummary(m.games);
+              const hasPartialProgress = !isCompleted && Boolean(gamesSummary);
 
               const inner = (
                 <>
-                  {seriesTag && (
-                    <div className="mb-1 flex items-center justify-end">
-                      <span className="rounded border border-border/80 bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-text-muted">
-                        {seriesTag}
+                  {(seriesTag || hasPartialProgress) && (
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+                        {hasPartialProgress ? 'En juego' : ''}
                       </span>
+                      {seriesTag && (
+                        <span className="rounded border border-border/80 bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-text-muted">
+                          {seriesTag}
+                        </span>
+                      )}
                     </div>
                   )}
                   <div className="divide-y divide-border/60">
@@ -378,6 +386,12 @@ export function LeagueTournamentSection({
                       )}
                     </div>
                   </div>
+
+                  {gamesSummary && (
+                    <p className="mt-1.5 truncate text-[11px] tabular-nums text-text-muted">
+                      ({gamesSummary})
+                    </p>
+                  )}
 
                   {(m.is_draw || canEdit) && (
                     <div className="mt-1.5 flex items-center justify-between text-[10px] text-text-muted">

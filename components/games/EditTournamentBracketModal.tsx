@@ -585,6 +585,16 @@ export function EditTournamentBracketModal({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [open, saving, swapping, confirmDiscardOpen, requestClose]);
 
+  const playoffTargetSize =
+    isGroupPlayoffs
+      ? (tournament.format_settings?.playoff_size ??
+          tournament.bracket_size ??
+          pairs.length * 2)
+      : (tournament.bracket_size ?? pairs.length * 2);
+
+  const hasGroupPlayoffByes =
+    isGroupPlayoffs && (tournament.bracket_size ?? 0) > playoffTargetSize;
+
   const pairsValidationIssue = useMemo(() => {
     if (!canRebuildFull) return null;
     if (isBracketMode && (entrantCount < 2 || entrantCount > 16)) {
@@ -599,7 +609,7 @@ export function EditTournamentBracketModal({
         return 'Un cruce no puede quedar sin participantes de los dos lados.';
       }
       if (!pair.a || !pair.b) {
-        if (isAnyPlayoffs) {
+        if (isSwissPlayoffs || (isGroupPlayoffs && !hasGroupPlayoffByes)) {
           return 'Todos los lugares de playoffs deben tener participante.';
         }
         singleEmpty += 1;
@@ -615,8 +625,7 @@ export function EditTournamentBracketModal({
     }
 
     if (isAnyPlayoffs) {
-      const expected = tournament.bracket_size ?? pairs.length * 2;
-      if (seen.size !== expected) {
+      if (seen.size !== playoffTargetSize) {
         return 'Faltan ubicar participantes en playoffs.';
       }
       return null;
@@ -642,11 +651,14 @@ export function EditTournamentBracketModal({
   }, [
     canRebuildFull,
     isBracketMode,
+    isSwissPlayoffs,
+    isGroupPlayoffs,
     isAnyPlayoffs,
+    hasGroupPlayoffByes,
+    playoffTargetSize,
     isSwissR1,
     entrantCount,
     pairs,
-    tournament.bracket_size,
   ]);
 
   if (!open || !mounted || typeof document === 'undefined') {
@@ -696,6 +708,15 @@ export function EditTournamentBracketModal({
         .flatMap((p) => [p.a, p.b])
         .filter((id) => Boolean(id));
       const shuffled = shuffleArray(currentIds);
+      if (hasGroupPlayoffByes) {
+        setPairs(
+          buildBalancedBracketPairs(
+            shuffled,
+            calculateBracketSize(Math.max(2, shuffled.length))
+          )
+        );
+        return;
+      }
       const next: ManualPair[] = [];
       for (let i = 0; i < shuffled.length; i += 2) {
         next.push({ a: shuffled[i] ?? '', b: shuffled[i + 1] ?? '' });
@@ -1076,6 +1097,7 @@ export function EditTournamentBracketModal({
     (m) =>
       m.status === 'pending' &&
       !m.is_bye &&
+      m.games.length === 0 &&
       Boolean(m.entrant_a_id) &&
       Boolean(m.entrant_b_id)
   ).length;
@@ -1088,12 +1110,10 @@ export function EditTournamentBracketModal({
 
   const canUseThirdPlace = isBracketMode
     ? bracketStyle === 'single' && entrantCount >= 4
-    : isAnyPlayoffs &&
-      bracketStyle === 'single' &&
-      (tournament.bracket_size ?? 0) >= 4;
+    : isAnyPlayoffs && bracketStyle === 'single' && playoffTargetSize >= 4;
 
   const canSwitchBracketStyle =
-    isBracketMode || (isGroupPlayoffs && (tournament.bracket_size ?? 0) >= 4);
+    isBracketMode || (isGroupPlayoffs && playoffTargetSize >= 4);
 
   const showSubmitFooter =
     canRebuildFull || !canEditRound1 || activeTab === 'entrants';
@@ -1217,7 +1237,7 @@ export function EditTournamentBracketModal({
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs text-text-muted">
                       {isAnyPlayoffs
-                        ? `Playoffs · Top ${tournament.bracket_size ?? pairs.length * 2}`
+                        ? `Playoffs · Top ${playoffTargetSize}`
                         : isSwissR1
                           ? `Ronda 1 · ${entrantCount} participantes`
                           : `Ronda 1 · Llave de ${targetBracketSize}`}
@@ -1243,6 +1263,7 @@ export function EditTournamentBracketModal({
                       const isDirectPass = Boolean(pair.a) !== Boolean(pair.b);
                       const allowEmptyOption =
                         isBracketMode ||
+                        hasGroupPlayoffByes ||
                         (isSwissR1 && entrantCount % 2 === 1);
                       const emptyLabel = isSwissR1
                         ? 'Libre (+1 victoria)'
@@ -1521,7 +1542,12 @@ export function EditTournamentBracketModal({
                         );
                       }
 
-                      if (isCompleted || !m.entrant_a_id || !m.entrant_b_id) {
+                      if (
+                        isCompleted ||
+                        m.games.length > 0 ||
+                        !m.entrant_a_id ||
+                        !m.entrant_b_id
+                      ) {
                         return (
                           <div
                             key={m.id}
@@ -1532,7 +1558,7 @@ export function EditTournamentBracketModal({
                               {getDraftLabel(m.entrant_b_id)}
                             </span>
                             <span className="shrink-0 text-[10px]">
-                              Finalizado
+                              {isCompleted ? 'Finalizado' : 'En juego'}
                             </span>
                           </div>
                         );

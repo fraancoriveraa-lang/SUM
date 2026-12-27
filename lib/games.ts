@@ -8,6 +8,7 @@ import type {
   Tournament,
   TournamentEntrant,
   TournamentMatch,
+  TournamentMatchGame,
   TournamentSeriesBestOf,
 } from './types';
 
@@ -189,6 +190,27 @@ export function formatMatchSeriesTag(match: TournamentMatch): string | null {
     return `Bo${match.best_of}`;
   }
   return null;
+}
+
+export function formatMatchGamesSummary(
+  games: TournamentMatchGame[] | null | undefined
+): string | null {
+  if (!Array.isArray(games) || games.length === 0) return null;
+  return games
+    .map((g) => `${g.score_a || '0'}-${g.score_b || '0'}`)
+    .join(', ');
+}
+
+export function countSeriesWinsFromGames(
+  games: { winner: TournamentMatchGame['winner'] }[]
+): { winsA: number; winsB: number } {
+  let winsA = 0;
+  let winsB = 0;
+  for (const g of games) {
+    if (g.winner === 'a') winsA += 1;
+    else if (g.winner === 'b') winsB += 1;
+  }
+  return { winsA, winsB };
 }
 
 /**
@@ -531,6 +553,31 @@ export function calculateBracketSize(count: number): 2 | 4 | 8 | 16 {
   if (count <= 4) return 4;
   if (count <= 8) return 8;
   return 16;
+}
+
+export function buildSeedOrder(bracketSize: 2 | 4 | 8 | 16): number[] {
+  if (bracketSize === 2) return [1, 2];
+  if (bracketSize === 4) return [1, 4, 2, 3];
+  if (bracketSize === 8) return [1, 8, 4, 5, 2, 7, 3, 6];
+  return [1, 16, 8, 9, 4, 13, 5, 12, 2, 15, 7, 10, 3, 14, 6, 11];
+}
+
+export function getTournamentChampionIds(tournament: Tournament): string[] {
+  if (tournament.status !== 'completed') return [];
+  if (
+    Array.isArray(tournament.champion_entrant_ids) &&
+    tournament.champion_entrant_ids.length > 0
+  ) {
+    return tournament.champion_entrant_ids;
+  }
+  return tournament.champion_entrant_id ? [tournament.champion_entrant_id] : [];
+}
+
+export function formatNamesList(names: string[]): string {
+  if (names.length === 0) return '';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} y ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
 }
 
 export function getRoundLabel(round: number, totalRounds: number): string {
@@ -1148,10 +1195,14 @@ export function proposeGroupPlayoffPairs(
   tournament: Tournament,
   matches: TournamentMatch[],
   memberById: Map<string, Member> = new Map()
-): { a: string; b: string }[] {
+): { a: string | null; b: string | null }[] {
   const groupCount = tournament.format_settings?.group_count ?? 2;
   const q = tournament.format_settings?.qualifiers_per_group ?? 2;
-  const playoffSize = groupCount * q;
+  const playoffSize = Math.max(
+    2,
+    Math.min(16, tournament.format_settings?.playoff_size ?? groupCount * q)
+  );
+  const bracketSize = calculateBracketSize(playoffSize);
 
   const byGroup: string[][] = [];
   for (let g = 0; g < groupCount; g++) {
@@ -1164,8 +1215,8 @@ export function proposeGroupPlayoffPairs(
 
   const buildFromCoords = (
     coords: [[number, number], [number, number]][]
-  ): { a: string; b: string }[] | null => {
-    const result: { a: string; b: string }[] = [];
+  ): { a: string | null; b: string | null }[] | null => {
+    const result: { a: string | null; b: string | null }[] = [];
     for (const [[g1, s1], [g2, s2]] of coords) {
       const a = pick(g1, s1);
       const b = pick(g2, s2);
@@ -1175,141 +1226,120 @@ export function proposeGroupPlayoffPairs(
     return result;
   };
 
-  if (groupCount === 1) {
-    const table = byGroup[0] ?? [];
-    if (table.length < playoffSize) return [];
-    const order: [number, number][] =
-      playoffSize === 2
-        ? [[0, 1]]
-        : playoffSize === 4
-          ? [
-              [0, 3],
-              [1, 2],
-            ]
-          : playoffSize === 8
-            ? [
-                [0, 7],
-                [3, 4],
-                [1, 6],
-                [2, 5],
-              ]
-            : [
-                [0, 15],
-                [7, 8],
-                [3, 12],
-                [4, 11],
-                [1, 14],
-                [6, 9],
-                [2, 13],
-                [5, 10],
-              ];
-    return order.map(([i, j]) => ({ a: table[i], b: table[j] }));
-  }
-
-  if (groupCount === 2) {
-    if (q === 1) {
-      const res = buildFromCoords([[[0, 0], [1, 0]]]);
-      if (res) return res;
-    } else if (q === 2) {
-      const res = buildFromCoords([
-        [[0, 0], [1, 1]],
-        [[1, 0], [0, 1]],
-      ]);
-      if (res) return res;
-    } else if (q === 4) {
-      const res = buildFromCoords([
-        [[0, 0], [1, 3]],
-        [[1, 1], [0, 2]],
-        [[1, 0], [0, 3]],
-        [[0, 1], [1, 2]],
-      ]);
-      if (res) return res;
-    } else if (q === 8) {
-      const res = buildFromCoords([
-        [[0, 0], [1, 7]],
-        [[1, 3], [0, 4]],
-        [[1, 1], [0, 6]],
-        [[0, 2], [1, 5]],
-        [[1, 0], [0, 7]],
-        [[0, 3], [1, 4]],
-        [[0, 1], [1, 6]],
-        [[1, 2], [0, 5]],
-      ]);
-      if (res) return res;
-    }
-  }
-
-  if (groupCount === 4) {
-    if (q === 1) {
-      const res = buildFromCoords([
-        [[0, 0], [1, 0]],
-        [[2, 0], [3, 0]],
-      ]);
-      if (res) return res;
-    } else if (q === 2) {
-      const res = buildFromCoords([
-        [[0, 0], [1, 1]],
-        [[2, 0], [3, 1]],
-        [[1, 0], [0, 1]],
-        [[3, 0], [2, 1]],
-      ]);
-      if (res) return res;
-    } else if (q === 4) {
-      const res = buildFromCoords([
-        [[0, 0], [1, 3]],
-        [[2, 1], [3, 2]],
-        [[1, 1], [0, 2]],
-        [[3, 0], [2, 3]],
-        [[1, 0], [0, 3]],
-        [[3, 1], [2, 2]],
-        [[0, 1], [1, 2]],
-        [[2, 0], [3, 3]],
-      ]);
-      if (res) return res;
-    }
-  }
-
-  if (groupCount === 8) {
-    if (q === 1) {
-      const res = buildFromCoords([
-        [[0, 0], [1, 0]],
-        [[2, 0], [3, 0]],
-        [[4, 0], [5, 0]],
-        [[6, 0], [7, 0]],
-      ]);
-      if (res) return res;
-    } else if (q === 2) {
-      const res = buildFromCoords([
-        [[0, 0], [1, 1]],
-        [[2, 0], [3, 1]],
-        [[4, 0], [5, 1]],
-        [[6, 0], [7, 1]],
-        [[1, 0], [0, 1]],
-        [[3, 0], [2, 1]],
-        [[5, 0], [4, 1]],
-        [[7, 0], [6, 1]],
-      ]);
-      if (res) return res;
-    }
-  }
-
-  // Fallback: alternado 1° vs último de otro grupo
-  const fallback: { a: string; b: string }[] = [];
-  const used = new Set<string>();
-  for (let g = 0; g < groupCount; g += 2) {
-    const gA = byGroup[g] ?? [];
-    const gB = byGroup[g + 1] ?? [];
-    for (let s = 0; s < q; s++) {
-      const a = gA[s];
-      const b = gB[q - 1 - s];
-      if (a && b && !used.has(a) && !used.has(b)) {
-        fallback.push({ a, b });
-        used.add(a);
-        used.add(b);
+  // Cruces clásicos cruzados A↔B / C↔D / Mundial cuando encajan en potencia de 2
+  if (groupCount > 1 && playoffSize === bracketSize) {
+    if (groupCount === 2) {
+      if (q === 1) {
+        const res = buildFromCoords([[[0, 0], [1, 0]]]);
+        if (res) return res;
+      } else if (q === 2) {
+        const res = buildFromCoords([
+          [[0, 0], [1, 1]],
+          [[1, 0], [0, 1]],
+        ]);
+        if (res) return res;
+      } else if (q === 4) {
+        const res = buildFromCoords([
+          [[0, 0], [1, 3]],
+          [[1, 1], [0, 2]],
+          [[1, 0], [0, 3]],
+          [[0, 1], [1, 2]],
+        ]);
+        if (res) return res;
+      } else if (q === 8) {
+        const res = buildFromCoords([
+          [[0, 0], [1, 7]],
+          [[1, 3], [0, 4]],
+          [[1, 1], [0, 6]],
+          [[0, 2], [1, 5]],
+          [[1, 0], [0, 7]],
+          [[0, 3], [1, 4]],
+          [[0, 1], [1, 6]],
+          [[1, 2], [0, 5]],
+        ]);
+        if (res) return res;
+      }
+    } else if (groupCount === 4) {
+      if (q === 1) {
+        const res = buildFromCoords([
+          [[0, 0], [1, 0]],
+          [[2, 0], [3, 0]],
+        ]);
+        if (res) return res;
+      } else if (q === 2) {
+        const res = buildFromCoords([
+          [[0, 0], [1, 1]],
+          [[2, 0], [3, 1]],
+          [[1, 0], [0, 1]],
+          [[3, 0], [2, 1]],
+        ]);
+        if (res) return res;
+      } else if (q === 4) {
+        const res = buildFromCoords([
+          [[0, 0], [1, 3]],
+          [[2, 1], [3, 2]],
+          [[1, 1], [0, 2]],
+          [[3, 0], [2, 3]],
+          [[1, 0], [0, 3]],
+          [[3, 1], [2, 2]],
+          [[0, 1], [1, 2]],
+          [[2, 0], [3, 3]],
+        ]);
+        if (res) return res;
+      }
+    } else if (groupCount === 8) {
+      if (q === 1) {
+        const res = buildFromCoords([
+          [[0, 0], [1, 0]],
+          [[2, 0], [3, 0]],
+          [[4, 0], [5, 0]],
+          [[6, 0], [7, 0]],
+        ]);
+        if (res) return res;
+      } else if (q === 2) {
+        const res = buildFromCoords([
+          [[0, 0], [1, 1]],
+          [[2, 0], [3, 1]],
+          [[4, 0], [5, 1]],
+          [[6, 0], [7, 1]],
+          [[1, 0], [0, 1]],
+          [[3, 0], [2, 1]],
+          [[5, 0], [4, 1]],
+          [[7, 0], [6, 1]],
+        ]);
+        if (res) return res;
       }
     }
   }
-  return fallback;
+
+  // Lista ordenada de clasificados (1 zona directo 1..q; varias zonas intercalado por puesto)
+  const orderedIds: string[] = [];
+  if (groupCount <= 1) {
+    orderedIds.push(...(byGroup[0] ?? []).slice(0, playoffSize));
+  } else {
+    for (let s = 0; s < q; s++) {
+      const reverseOrder = s === q - 1 && q >= 3;
+      for (let i = 0; i < groupCount; i++) {
+        const g = reverseOrder ? groupCount - 1 - i : i;
+        const id = byGroup[g]?.[s];
+        if (id && orderedIds.length < playoffSize) {
+          orderedIds.push(id);
+        }
+      }
+    }
+  }
+
+  const seedOrder = buildSeedOrder(bracketSize);
+  const pairs: { a: string | null; b: string | null }[] = [];
+  for (let i = 0; i < seedOrder.length; i += 2) {
+    const sA = seedOrder[i];
+    const sB = seedOrder[i + 1];
+    pairs.push({
+      a: sA <= orderedIds.length ? (orderedIds[sA - 1] ?? null) : null,
+      b: sB <= orderedIds.length ? (orderedIds[sB - 1] ?? null) : null,
+    });
+  }
+  return pairs;
 }
 
 export function getTournamentPodium(
@@ -1317,8 +1347,8 @@ export function getTournamentPodium(
   matches: TournamentMatch[],
   memberById?: Map<string, Member>
 ): TournamentPodium {
-  const firstId =
-    tournament.status === 'completed' ? tournament.champion_entrant_id : null;
+  const champIds = getTournamentChampionIds(tournament);
+  const firstId = champIds[0] ?? null;
 
   if (tournament.mode === 'quick') {
     return { firstId, secondId: null, thirdId: null };
@@ -1328,8 +1358,9 @@ export function getTournamentPodium(
     if (tournament.status !== 'completed' || !tournament.standings) {
       return { firstId, secondId: null, thirdId: null };
     }
+    const champSet = new Set(champIds);
     const ordered = [...tournament.standings].sort((a, b) => a.rank - b.rank);
-    const rest = ordered.filter((r) => r.entrant_id !== firstId);
+    const rest = ordered.filter((r) => !champSet.has(r.entrant_id));
     return {
       firstId,
       secondId: rest[0]?.entrant_id ?? null,
@@ -1454,18 +1485,39 @@ export function formatEntrantName(
     .join(' y ');
 }
 
+export function getTournamentChampionEntrants(
+  tournament: Tournament
+): TournamentEntrant[] {
+  const ids = getTournamentChampionIds(tournament);
+  if (ids.length === 0) return [];
+  return ids
+    .map((id) => tournament.entrants.find((e) => e.id === id))
+    .filter((e): e is TournamentEntrant => Boolean(e));
+}
+
 export function getTournamentChampionName(
   tournament: Tournament,
   memberById: Map<string, Member>
 ): string | null {
-  if (tournament.status !== 'completed' || !tournament.champion_entrant_id) {
-    return null;
-  }
-  const found = tournament.entrants.find(
-    (e) => e.id === tournament.champion_entrant_id
+  const champs = getTournamentChampionEntrants(tournament);
+  if (champs.length === 0) return null;
+  return formatNamesList(champs.map((e) => formatEntrantName(e, memberById)));
+}
+
+export function getTournamentChampionSummary(
+  tournament: Tournament,
+  memberById: Map<string, Member>
+): { label: string; names: string; isCoChampion: boolean } | null {
+  const champs = getTournamentChampionEntrants(tournament);
+  if (champs.length === 0) return null;
+  const names = formatNamesList(
+    champs.map((e) => formatEntrantName(e, memberById))
   );
-  if (!found) return null;
-  return formatEntrantName(found, memberById);
+  return {
+    label: champs.length > 1 ? 'Campeones' : 'Campeón',
+    names,
+    isCoChampion: champs.length > 1,
+  };
 }
 
 export function sortTournaments(tournaments: Tournament[]): Tournament[] {
@@ -1526,7 +1578,8 @@ export function calculateTitleRanking(
   }
 
   const completed = tournaments.filter((t) => {
-    if (t.status !== 'completed' || !t.champion_entrant_id) return false;
+    if (t.status !== 'completed') return false;
+    if (getTournamentChampionIds(t).length === 0) return false;
     if (filterGameKey === 'all') return true;
     return (t.game_key || normalizeGameKey(t.game_name)) === filterGameKey;
   });
@@ -1534,29 +1587,35 @@ export function calculateTitleRanking(
   const map = new Map<string, Omit<TitleRankingRow, 'rank'>>();
 
   for (const t of completed) {
-    const champ = t.entrants.find((e) => e.id === t.champion_entrant_id);
-    if (!champ) continue;
+    const champs = getTournamentChampionEntrants(t);
+    if (champs.length === 0) continue;
 
-    for (const player of champ.players) {
-      const identityKey = getPlayerIdentityKey(player);
-      const existing = map.get(identityKey);
-      if (existing) {
-        existing.titles += 1;
-      } else {
-        const isGuest = player.member_id === null;
-        const member =
-          player.member_id !== null
-            ? memberById.get(player.member_id)
-            : undefined;
+    const countedInTournament = new Set<string>();
+    for (const champ of champs) {
+      for (const player of champ.players) {
+        const identityKey = getPlayerIdentityKey(player);
+        if (countedInTournament.has(identityKey)) continue;
+        countedInTournament.add(identityKey);
 
-        map.set(identityKey, {
-          identityKey,
-          memberId: player.member_id,
-          displayName: member ? member.display_name : player.display_name,
-          isGuest,
-          claimed: isGuest ? false : member ? member.user_id !== null : true,
-          titles: 1,
-        });
+        const existing = map.get(identityKey);
+        if (existing) {
+          existing.titles += 1;
+        } else {
+          const isGuest = player.member_id === null;
+          const member =
+            player.member_id !== null
+              ? memberById.get(player.member_id)
+              : undefined;
+
+          map.set(identityKey, {
+            identityKey,
+            memberId: player.member_id,
+            displayName: member ? member.display_name : player.display_name,
+            isGuest,
+            claimed: isGuest ? false : member ? member.user_id !== null : true,
+            titles: 1,
+          });
+        }
       }
     }
   }

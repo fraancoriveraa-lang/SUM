@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import {
   formatMatchResultSummary,
   getTournamentActiveStatusLabel,
-  getTournamentChampionName,
+  getTournamentChampionSummary,
   getTournamentShortTag,
   sortTournaments,
 } from '../../lib/games';
@@ -727,7 +727,7 @@ export function EventDetailView({ eventId }: { eventId: string }) {
           </div>
           <ul className="mt-2.5 space-y-2">
             {eventTournaments.map((t) => {
-              const champ = getTournamentChampionName(t, memberById);
+              const champ = getTournamentChampionSummary(t, memberById);
               const tDate = formatEventDateRange(t.played_at, null);
               const tTag = getTournamentShortTag(t);
               const tActiveLabel = getTournamentActiveStatusLabel(
@@ -760,7 +760,7 @@ export function EventDetailView({ eventId }: { eventId: string }) {
                         </span>
                       ) : champ ? (
                         <span className="font-medium text-text">
-                          Campeón: {champ}
+                          {champ.label}: {champ.names}
                         </span>
                       ) : (
                         <span>Finalizado</span>

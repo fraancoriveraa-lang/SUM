@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import {
   calculateBracketSize,
   getGroupLabel,
+  getRoundLabel,
   getTournamentGameCatalog,
   normalizeGameKey,
 } from '../../lib/games';
@@ -74,7 +75,6 @@ const FORMAT_TABS: { id: TournamentMode; label: string }[] = [
 ];
 
 const GROUP_COUNTS = [1, 2, 4, 8] as const;
-const VALID_PLAYOFF_SIZES = [2, 4, 8, 16] as const;
 
 function getValidQualifiersForGroupCount(
   entrantCount: number,
@@ -83,10 +83,9 @@ function getValidQualifiersForGroupCount(
   const minGroupSize = Math.floor(entrantCount / groupCount);
   if (minGroupSize < 2) return [];
   const list: number[] = [];
-  for (const ps of VALID_PLAYOFF_SIZES) {
-    if (ps % groupCount !== 0) continue;
-    const q = ps / groupCount;
-    if (q >= 1 && q <= minGroupSize) {
+  for (let q = 1; q <= minGroupSize; q++) {
+    const total = groupCount * q;
+    if (total >= 2 && total <= 16) {
       list.push(q);
     }
   }
@@ -495,6 +494,12 @@ export function CreateTournamentModal({
   );
 
   const gkPlayoffSize = gkGroupCount * gkQualifiersPerGroup;
+  const gkBracketSize = calculateBracketSize(Math.max(2, gkPlayoffSize));
+  const gkDirectPasses = Math.max(0, gkBracketSize - gkPlayoffSize);
+  const gkDirectPassTargetLabel = getRoundLabel(
+    2,
+    Math.max(2, Math.round(Math.log2(gkBracketSize)))
+  );
   const gkMaxGroupSize = Math.ceil(entrantCount / Math.max(1, gkGroupCount));
   const gkCanPlayTwoLegs =
     (gkMaxGroupSize % 2 === 1 ? gkMaxGroupSize : gkMaxGroupSize - 1) * 2 <= 40;
@@ -1086,7 +1091,7 @@ export function CreateTournamentModal({
       formatSettings = {
         group_count: gkGroupCount,
         qualifiers_per_group: gkQualifiersPerGroup,
-        playoff_size: gkPlayoffSize as 2 | 4 | 8 | 16,
+        playoff_size: gkPlayoffSize,
         legs: gkCanPlayTwoLegs ? gkLegs : 1,
         allow_draws: gkAllowDraws,
         playoff_bracket_style: effStyle,
@@ -2384,25 +2389,49 @@ export function CreateTournamentModal({
                         Clasifican por grupo
                       </span>
                       <span className="block text-[10px] tabular-nums text-text-muted">
-                        Playoffs Top {gkPlayoffSize}
+                        {gkGroupCount === 1
+                          ? `1 grupo → pasan ${gkPlayoffSize}`
+                          : `${gkGroupCount} grupos → pasan ${gkPlayoffSize}`}
+                        {gkDirectPasses > 0
+                          ? ` (${gkDirectPasses} ${
+                              gkDirectPasses === 1 ? 'pasa' : 'pasan'
+                            } directo a ${gkDirectPassTargetLabel})`
+                          : ''}
                       </span>
                     </div>
-                    <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-[11px]">
-                      {validGkQualifiers.map((q) => (
-                        <button
-                          key={q}
-                          type="button"
-                          onClick={() => setGkQualifiersPerGroup(q)}
-                          className={`rounded-md px-2.5 py-1 font-semibold tabular-nums transition ${
-                            gkQualifiersPerGroup === q
-                              ? 'bg-surface-elevated text-text'
-                              : 'text-text-muted hover:text-text'
-                          }`}
-                        >
-                          {q}
-                        </button>
-                      ))}
-                    </div>
+                    {validGkQualifiers.length <= 5 ? (
+                      <div className="inline-flex shrink-0 rounded-lg border border-border bg-surface p-0.5 text-[11px]">
+                        {validGkQualifiers.map((q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            onClick={() => setGkQualifiersPerGroup(q)}
+                            className={`rounded-md px-2.5 py-1 font-semibold tabular-nums transition ${
+                              gkQualifiersPerGroup === q
+                                ? 'bg-surface-elevated text-text'
+                                : 'text-text-muted hover:text-text'
+                            }`}
+                          >
+                            {q}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <select
+                        aria-label="Clasifican por grupo"
+                        value={gkQualifiersPerGroup}
+                        onChange={(e) =>
+                          setGkQualifiersPerGroup(Number(e.target.value))
+                        }
+                        className="shrink-0 rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-xs font-semibold tabular-nums text-text focus:border-accent-bright focus:outline-none"
+                      >
+                        {validGkQualifiers.map((q) => (
+                          <option key={q} value={q} className="bg-surface text-text">
+                            {q}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 )}
 

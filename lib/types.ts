@@ -228,7 +228,7 @@ export type SwissSettings = {
   losses_to_eliminate?: number;
   total_rounds?: number;
   allow_draws?: boolean;
-  playoff_size?: 0 | 2 | 4 | 8 | 16;
+  playoff_size?: number;
   has_third_place?: boolean;
 };
 
@@ -243,7 +243,7 @@ export type RankingSettings = {
 export type GroupsKnockoutSettings = {
   group_count?: 1 | 2 | 4 | 8;
   qualifiers_per_group?: number;
-  playoff_size?: 0 | 2 | 4 | 8 | 16;
+  playoff_size?: number;
   legs?: 1 | 2;
   allow_draws?: boolean;
   playoff_bracket_style?: TournamentBracketStyle;
@@ -297,6 +297,7 @@ export type Tournament = {
   total_rounds: number | null;
   entrants: TournamentEntrant[];
   champion_entrant_id: string | null;
+  champion_entrant_ids: string[] | null;
   played_at: string;
   note: string | null;
   created_by_member_id: string | null;
@@ -304,6 +305,15 @@ export type Tournament = {
   created_by_name: string;
   created_at: string;
   updated_at: string;
+};
+
+export type TournamentMatchGameWinner = 'a' | 'b' | 'draw' | null;
+
+export type TournamentMatchGame = {
+  game: number;
+  score_a: string;
+  score_b: string;
+  winner: TournamentMatchGameWinner;
 };
 
 export type TournamentMatch = {
@@ -321,6 +331,7 @@ export type TournamentMatch = {
   score_a: string | null;
   score_b: string | null;
   best_of: number | null;
+  games: TournamentMatchGame[];
   winner_entrant_id: string | null;
   is_bye: boolean;
   is_draw: boolean;

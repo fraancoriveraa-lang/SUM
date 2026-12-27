@@ -62,6 +62,7 @@ export function RankingTournamentSection({
     buildInitialDraft(tournament)
   );
   const [saving, setSaving] = useState<'draft' | 'finalize' | null>(null);
+  const [confirmTieFinalize, setConfirmTieFinalize] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,6 +71,7 @@ export function RankingTournamentSection({
       tournament.format_settings?.ranking_sort === 'asc' ? 'asc' : 'desc';
     setRankingSort(nextSort);
     setRows(buildInitialDraft(tournament));
+    setConfirmTieFinalize(false);
     setError(null);
   }, [tournament]);
 
@@ -147,6 +149,7 @@ export function RankingTournamentSection({
   function handleSortDirectionChange(nextDir: RankingSortDirection) {
     if (nextDir === rankingSort) return;
     setRankingSort(nextDir);
+    setConfirmTieFinalize(false);
     setSavedNotice(null);
     setError(null);
     reorderNow(nextDir);
@@ -155,6 +158,7 @@ export function RankingTournamentSection({
   function moveRow(index: number, delta: -1 | 1) {
     const target = index + delta;
     if (target < 0 || target >= rows.length) return;
+    setConfirmTieFinalize(false);
     setSavedNotice(null);
     setError(null);
     setRows((prev) => {
@@ -167,6 +171,7 @@ export function RankingTournamentSection({
 
   function toggleTie(index: number) {
     if (index <= 0) return;
+    setConfirmTieFinalize(false);
     setSavedNotice(null);
     setError(null);
     setRows((prev) =>
@@ -177,6 +182,7 @@ export function RankingTournamentSection({
   }
 
   function updateScore(index: number, value: string) {
+    setConfirmTieFinalize(false);
     setSavedNotice(null);
     setError(null);
     setRows((prev) =>
@@ -197,15 +203,9 @@ export function RankingTournamentSection({
       const sorted = computeAutoRanking(rows, rankingSort);
       const validFirstCount = sorted.filter((r) => r.rank === 1).length;
 
-      if (finalize) {
-        if (validFirstCount === 0) {
-          setError('Cargá al menos un puntaje numérico para definir el 1° puesto.');
-          return;
-        }
-        if (validFirstCount > 1) {
-          setError('Hay empate en el 1° puesto. Desempatá antes de finalizar.');
-          return;
-        }
+      if (finalize && validFirstCount < 1) {
+        setError('Cargá al menos un puntaje numérico para definir el 1° puesto.');
+        return;
       }
 
       // Reordenar visualmente y armar payload garantizando rank >= 1
@@ -227,8 +227,8 @@ export function RankingTournamentSection({
         score_text: r.score_text.trim() || null,
       }));
     } else {
-      if (finalize && manualFirstPlaceCount !== 1) {
-        setError('Definí un único 1° puesto (sin empate) antes de finalizar.');
+      if (finalize && manualFirstPlaceCount < 1) {
+        setError('Definí al menos un 1° puesto antes de finalizar.');
         return;
       }
 
@@ -241,6 +241,7 @@ export function RankingTournamentSection({
 
     try {
       setSaving(finalize ? 'finalize' : 'draft');
+      setConfirmTieFinalize(false);
       setError(null);
       setSavedNotice(null);
 
@@ -464,14 +465,43 @@ export function RankingTournamentSection({
       {canEdit && (
         <div className="space-y-2">
           {firstPlaceCount > 1 && (
-            <p className="text-[11px] text-negative">
-              Hay empate en el 1° puesto. Desempatá antes de finalizar.
+            <p className="text-[11px] text-text-muted">
+              Empate en el 1° puesto: los {firstPlaceCount} ganan y suman 1
+              título.
             </p>
           )}
           {showScoreCol && firstPlaceCount === 0 && (
             <p className="text-[11px] text-text-muted">
               Cargá números o tiempos (MM:SS) para ordenar automáticamente.
             </p>
+          )}
+
+          {confirmTieFinalize && firstPlaceCount > 1 && (
+            <div className="rounded-xl border border-accent/40 bg-surface-elevated p-3">
+              <p className="text-xs font-semibold text-text">
+                ¿Finalizar con {firstPlaceCount} campeones empatados?
+              </p>
+              <div className="mt-2.5 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={saving !== null}
+                  onClick={() => setConfirmTieFinalize(false)}
+                  className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={saving !== null}
+                  onClick={() => handleSave(true)}
+                  className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-text hover:brightness-105 disabled:opacity-50"
+                >
+                  {saving === 'finalize'
+                    ? 'Finalizando...'
+                    : 'Sí, finalizar con empate'}
+                </button>
+              </div>
+            </div>
           )}
 
           <div className="flex gap-2">
@@ -485,11 +515,21 @@ export function RankingTournamentSection({
             </button>
             <button
               type="button"
-              disabled={saving !== null || firstPlaceCount !== 1}
-              onClick={() => handleSave(true)}
+              disabled={saving !== null || firstPlaceCount < 1}
+              onClick={() => {
+                if (firstPlaceCount > 1) {
+                  setConfirmTieFinalize(true);
+                } else {
+                  handleSave(true);
+                }
+              }}
               className="flex-1 rounded-xl bg-accent px-3.5 py-2.5 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {saving === 'finalize' ? 'Finalizando...' : 'Finalizar torneo'}
+              {saving === 'finalize'
+                ? 'Finalizando...'
+                : firstPlaceCount > 1
+                  ? 'Finalizar con empate'
+                  : 'Finalizar torneo'}
             </button>
           </div>
         </div>

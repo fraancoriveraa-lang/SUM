@@ -10,7 +10,7 @@ import {
   getGameCatalog,
   getGameFormatLabel,
   getTournamentActiveStatusLabel,
-  getTournamentChampionName,
+  getTournamentChampionSummary,
   getTournamentGameCatalog,
   getTournamentShortTag,
   normalizeGameKey,
@@ -439,7 +439,7 @@ export function GamesModule({
           <div className="space-y-2.5">
             {orderedTournaments.map((t) => {
               const isActive = t.status === 'active';
-              const champName = getTournamentChampionName(t, memberById);
+              const champSummary = getTournamentChampionSummary(t, memberById);
               const dateLabel = formatEventDateRange(t.played_at, null);
               const linkedEvent = t.event_id
                 ? (eventById.get(t.event_id) ?? null)
@@ -482,11 +482,11 @@ export function GamesModule({
                       <span className="font-medium text-accent-bright">
                         {activeLabel}
                       </span>
-                    ) : champName ? (
+                    ) : champSummary ? (
                       <span>
-                        Campeón:{' '}
+                        {champSummary.label}:{' '}
                         <strong className="font-semibold text-text">
-                          {champName}
+                          {champSummary.names}
                         </strong>
                       </span>
                     ) : (

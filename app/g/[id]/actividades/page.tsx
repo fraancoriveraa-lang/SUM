@@ -5,7 +5,8 @@ import { useMemo } from 'react';
 import { useGroupContext } from '../../../../components/group/GroupContext';
 import {
   formatMatchResultSummary,
-  getTournamentChampionName,
+  getTournamentActiveStatusLabel,
+  getTournamentChampionSummary,
   sortTournaments,
 } from '../../../../lib/games';
 import {
@@ -32,6 +33,7 @@ export default function GroupActivitiesPage() {
     secretSantas,
     gameMatches,
     tournaments,
+    tournamentMatches,
   } = useGroupContext();
 
   const memberById = useMemo(() => {
@@ -96,8 +98,11 @@ export default function GroupActivitiesPage() {
     [tournaments]
   );
   const topTournamentChamp = topTournament
-    ? getTournamentChampionName(topTournament, memberById)
+    ? getTournamentChampionSummary(topTournament, memberById)
     : null;
+  const topTournamentActiveLabel = topTournament
+    ? getTournamentActiveStatusLabel(topTournament, tournamentMatches)
+    : 'En curso';
   const basePath = `/g/${group.id}`;
 
   return (
@@ -256,7 +261,7 @@ export default function GroupActivitiesPage() {
                     topTournament.status === 'active' ? (
                       <>
                         <span className="font-medium text-accent-bright">
-                          En curso
+                          {topTournamentActiveLabel}
                         </span>
                         : {topTournament.name} · {topTournament.game_name}
                       </>
@@ -264,7 +269,7 @@ export default function GroupActivitiesPage() {
                       <>
                         {topTournament.name}
                         {topTournamentChamp
-                          ? ` · ${topTournamentChamp}`
+                          ? ` · ${topTournamentChamp.label}: ${topTournamentChamp.names}`
                           : ` · ${topTournament.game_name}`}
                       </>
                     )

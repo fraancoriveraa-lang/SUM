@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import {
   computeSwissStandings,
   formatEntrantName,
+  formatMatchGamesSummary,
   formatMatchSeriesTag,
   proposeNextSwissRound,
   proposeSwissPlayoffPairs,
@@ -120,13 +121,32 @@ export function SwissTournamentSection({
     }
   }, [tournament.id, standings.lastRound]);
 
+  const prevStageRef = useRef<{
+    id: string;
+    stage: Tournament['current_stage'];
+  }>({
+    id: tournament.id,
+    stage: tournament.current_stage,
+  });
+
   useEffect(() => {
-    if (tournament.current_stage === 'playoffs') {
-      setViewTab('playoffs');
-    } else if (viewTab === 'playoffs') {
-      setViewTab('table');
+    const prev = prevStageRef.current;
+    if (prev.id !== tournament.id) {
+      prevStageRef.current = {
+        id: tournament.id,
+        stage: tournament.current_stage,
+      };
+      setViewTab(tournament.current_stage === 'playoffs' ? 'playoffs' : 'table');
+      return;
     }
-  }, [tournament.current_stage, viewTab]);
+    if (prev.stage !== tournament.current_stage) {
+      prevStageRef.current = {
+        id: tournament.id,
+        stage: tournament.current_stage,
+      };
+      setViewTab(tournament.current_stage === 'playoffs' ? 'playoffs' : 'table');
+    }
+  }, [tournament.id, tournament.current_stage]);
 
   const tiedLeaders = useMemo(
     () => standings.rows.filter((r) => r.rank === 1),
@@ -644,14 +664,21 @@ export function SwissTournamentSection({
                 m.winner_entrant_id === m.entrant_b_id;
               const editable = canEditSwiss;
               const seriesTag = formatMatchSeriesTag(m);
+              const gamesSummary = formatMatchGamesSummary(m.games);
+              const hasPartialProgress = !isCompleted && Boolean(gamesSummary);
 
               const inner = (
                 <>
-                  {seriesTag && (
-                    <div className="mb-1 flex items-center justify-end">
-                      <span className="rounded border border-border/80 bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-text-muted">
-                        {seriesTag}
+                  {(seriesTag || hasPartialProgress) && (
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold tracking-wide text-text-muted uppercase">
+                        {hasPartialProgress ? 'En juego' : ''}
                       </span>
+                      {seriesTag && (
+                        <span className="rounded border border-border/80 bg-surface-elevated px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-text-muted">
+                          {seriesTag}
+                        </span>
+                      )}
                     </div>
                   )}
                   <div className="divide-y divide-border/60">
@@ -717,6 +744,12 @@ export function SwissTournamentSection({
                       )}
                     </div>
                   </div>
+
+                  {gamesSummary && (
+                    <p className="mt-1.5 truncate text-[11px] tabular-nums text-text-muted">
+                      ({gamesSummary})
+                    </p>
+                  )}
 
                   {(m.is_draw || editable) && (
                     <div className="mt-1.5 flex items-center justify-between text-[10px] text-text-muted">

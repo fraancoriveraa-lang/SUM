@@ -633,7 +633,7 @@ export function DrawsModule({
   }, [draws, activeStage]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-8">
       {drawsUnavailable && (
         <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-xs text-text">
           Falta ejecutar{' '}
@@ -851,221 +851,155 @@ export function DrawsModule({
             />
           </div>
 
-          {!eventsUnavailable && orderedEvents.length > 0 && (
-            <div>
-              <label
-                htmlFor="draw-event"
-                className="mb-1 block text-xs text-text-muted"
-              >
-                Evento (opcional)
-              </label>
-              <select
-                id="draw-event"
-                value={selectedEventId}
-                onChange={(e) => setSelectedEventId(e.target.value)}
-                className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent-bright focus:outline-none"
-              >
-                <option value="">Ninguno</option>
-                {orderedEvents.map((ev) => {
-                  const range = formatEventDateRange(
-                    ev.event_date,
-                    ev.end_date
-                  );
-                  return (
-                    <option key={ev.id} value={ev.id}>
-                      {ev.title}
-                      {range ? ` (${range})` : ''}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-          )}
-
           {drawMode === 'members' ? (
-            <>
-              {latestMembersDraw && latestWinnerIds.size > 0 && (
-                <div className="rounded-xl border border-border bg-bg/70 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-text">
-                        Excluir ganadores del último sorteo
-                      </p>
-                      {!canExcludePrevious && (
-                        <p className="mt-0.5 text-[11px] text-text-muted">
-                          Quedarían menos de 2 integrantes.
-                        </p>
-                      )}
-                    </div>
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs tabular-nums text-text-muted">
+                  Participantes (
+                  {effectiveSelectedIds.length + effectiveGuestNames.length})
+                </span>
+                {effectiveSelectedIds.length < orderedActiveMembers.length && (
+                  <button
+                    type="button"
+                    onClick={handleSelectAll}
+                    className="text-xs font-medium text-accent-bright hover:brightness-110"
+                  >
+                    Todos
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {orderedActiveMembers.map((member) => {
+                  const checked = effectiveSelectedIds.includes(member.id);
+                  return (
                     <button
+                      key={member.id}
                       type="button"
-                      role="switch"
-                      aria-checked={excludePrevious}
-                      disabled={!canExcludePrevious}
-                      onClick={handleToggleExcludePrevious}
-                      className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-40 ${
-                        excludePrevious ? 'bg-accent' : 'bg-surface-elevated'
+                      onClick={() => toggleParticipant(member.id)}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
+                        checked
+                          ? 'border-border bg-surface-elevated text-text'
+                          : 'border-border/50 bg-bg/40 text-text-muted opacity-60'
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-text transition-transform ${
-                          excludePrevious ? 'translate-x-5' : 'translate-x-0'
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${
+                          checked
+                            ? 'border-accent-bright bg-accent/15 text-accent-bright'
+                            : 'border-border bg-bg'
                         }`}
+                      >
+                        {checked ? '✓' : ''}
+                      </span>
+                      <MemberAvatar
+                        name={member.display_name}
+                        seed={member.id}
+                        size="xs"
+                        claimed={member.user_id !== null}
                       />
+                      <span className="truncate">{member.display_name}</span>
+                    </button>
+                  );
+                })}
+
+                {effectiveGuestNames.map((guest) => (
+                  <div
+                    key={guest}
+                    className="flex items-center justify-between gap-1.5 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <MemberAvatar
+                        name={guest}
+                        seed={guest}
+                        size="xs"
+                        claimed={false}
+                      />
+                      <span className="truncate">{guest}</span>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Quitar ${guest}`}
+                      onClick={() => handleRemoveGuest(guest)}
+                      className="shrink-0 text-text-muted transition hover:text-text"
+                    >
+                      ×
                     </button>
                   </div>
-                </div>
-              )}
+                ))}
 
-              <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs tabular-nums text-text-muted">
-                    Participantes (
-                    {effectiveSelectedIds.length + effectiveGuestNames.length})
-                  </span>
-                  {effectiveSelectedIds.length < orderedActiveMembers.length && (
-                    <button
-                      type="button"
-                      onClick={handleSelectAll}
-                      className="text-xs font-medium text-accent-bright hover:brightness-110"
-                    >
-                      Todos
-                    </button>
-                  )}
-                </div>
+                {!showGuestInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGuestError(null);
+                      setShowGuestInput(true);
+                    }}
+                    className="flex items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-bg/40 px-3 py-2 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
+                  >
+                    + Agregar persona
+                  </button>
+                )}
+              </div>
 
-                <div className="grid grid-cols-2 gap-1.5">
-                  {orderedActiveMembers.map((member) => {
-                    const checked = effectiveSelectedIds.includes(member.id);
-                    return (
-                      <button
-                        key={member.id}
-                        type="button"
-                        onClick={() => toggleParticipant(member.id)}
-                        className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
-                          checked
-                            ? 'border-border bg-surface-elevated text-text'
-                            : 'border-border/50 bg-bg/40 text-text-muted opacity-60'
-                        }`}
-                      >
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${
-                            checked
-                              ? 'border-accent-bright bg-accent/15 text-accent-bright'
-                              : 'border-border bg-bg'
-                          }`}
-                        >
-                          {checked ? '✓' : ''}
-                        </span>
-                        <MemberAvatar
-                          name={member.display_name}
-                          seed={member.id}
-                          size="xs"
-                          claimed={member.user_id !== null}
-                        />
-                        <span className="truncate">{member.display_name}</span>
-                      </button>
-                    );
-                  })}
-
-                  {effectiveGuestNames.map((guest) => (
-                    <div
-                      key={guest}
-                      className="flex items-center justify-between gap-1.5 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <MemberAvatar
-                          name={guest}
-                          seed={guest}
-                          size="xs"
-                          claimed={false}
-                        />
-                        <span className="truncate">{guest}</span>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`Quitar ${guest}`}
-                        onClick={() => handleRemoveGuest(guest)}
-                        className="shrink-0 text-text-muted transition hover:text-text"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-
-                  {!showGuestInput && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGuestError(null);
-                        setShowGuestInput(true);
+              {showGuestInput && (
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <input
+                      ref={guestInputRef}
+                      id="draw-guest-input"
+                      type="text"
+                      aria-label="Nombre de la persona"
+                      value={guestInput}
+                      onChange={(e) => {
+                        setGuestInput(e.target.value);
+                        if (guestError) setGuestError(null);
                       }}
-                      className="flex items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-bg/40 px-3 py-2 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
-                    >
-                      + Agregar persona
-                    </button>
-                  )}
-                </div>
-
-                {showGuestInput && (
-                  <div className="mt-2 space-y-1.5">
-                    <div className="flex gap-1.5">
-                      <input
-                        ref={guestInputRef}
-                        id="draw-guest-input"
-                        type="text"
-                        aria-label="Nombre de la persona"
-                        value={guestInput}
-                        onChange={(e) => {
-                          setGuestInput(e.target.value);
-                          if (guestError) setGuestError(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleAddGuest();
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault();
-                            setShowGuestInput(false);
-                            setGuestInput('');
-                            setGuestError(null);
-                          }
-                        }}
-                        maxLength={50}
-                        placeholder="Nombre"
-                        className="min-w-0 flex-1 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={!guestInput.trim()}
-                        onClick={handleAddGuest}
-                        className="shrink-0 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text transition hover:border-text-muted/50 disabled:opacity-40"
-                      >
-                        Agregar
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Cerrar"
-                        onClick={() => {
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleAddGuest();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
                           setShowGuestInput(false);
                           setGuestInput('');
                           setGuestError(null);
-                        }}
-                        className="shrink-0 rounded-xl border border-border bg-bg/60 px-2.5 py-2 text-xs text-text-muted transition hover:text-text"
-                      >
-                        ×
-                      </button>
-                    </div>
-                    {guestError && (
-                      <p className="text-[11px] text-accent-bright">
-                        {guestError}
-                      </p>
-                    )}
+                        }
+                      }}
+                      maxLength={50}
+                      placeholder="Nombre"
+                      className="min-w-0 flex-1 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs text-text placeholder:text-text-muted/60 focus:border-accent-bright focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!guestInput.trim()}
+                      onClick={handleAddGuest}
+                      className="shrink-0 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-text transition hover:border-text-muted/50 disabled:opacity-40"
+                    >
+                      Agregar
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Cerrar"
+                      onClick={() => {
+                        setShowGuestInput(false);
+                        setGuestInput('');
+                        setGuestError(null);
+                      }}
+                      className="shrink-0 rounded-xl border border-border bg-bg/60 px-2.5 py-2 text-xs text-text-muted transition hover:text-text"
+                    >
+                      ×
+                    </button>
                   </div>
-                )}
-              </div>
-            </>
+                  {guestError && (
+                    <p className="text-[11px] text-accent-bright">
+                      {guestError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           ) : (
             <div>
               <div className="mb-2 flex items-center justify-between">
@@ -1155,43 +1089,44 @@ export function DrawsModule({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg/70 px-3 py-2.5">
-            <div>
-              <p className="text-xs font-medium text-text">Ganadores</p>
-              <p className="text-[11px] tabular-nums text-text-muted">
-                1 a {maxWinners}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={clampedWinnerCount <= 1}
-                onClick={() =>
-                  setWinnerCount(Math.max(1, clampedWinnerCount - 1))
-                }
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-elevated text-sm font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-40"
-              >
-                −
-              </button>
-              <span className="w-6 text-center font-display text-sm font-bold tabular-nums text-text">
-                {clampedWinnerCount}
-              </span>
-              <button
-                type="button"
-                disabled={clampedWinnerCount >= maxWinners}
-                onClick={() =>
-                  setWinnerCount(Math.min(maxWinners, clampedWinnerCount + 1))
-                }
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-elevated text-sm font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-40"
-              >
-                +
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border bg-bg/70 p-3">
-            <div className="flex items-center justify-between gap-3">
+          {/* Caja única agrupada de opciones */}
+          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-bg/60">
+            <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2.5">
               <div>
+                <p className="text-xs font-medium text-text">Ganadores</p>
+                <p className="text-[11px] tabular-nums text-text-muted">
+                  1 a {maxWinners}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={clampedWinnerCount <= 1}
+                  onClick={() =>
+                    setWinnerCount(Math.max(1, clampedWinnerCount - 1))
+                  }
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-elevated text-sm font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-40"
+                >
+                  −
+                </button>
+                <span className="w-6 text-center font-display text-sm font-bold tabular-nums text-text">
+                  {clampedWinnerCount}
+                </span>
+                <button
+                  type="button"
+                  disabled={clampedWinnerCount >= maxWinners}
+                  onClick={() =>
+                    setWinnerCount(Math.min(maxWinners, clampedWinnerCount + 1))
+                  }
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-elevated text-sm font-semibold text-text transition hover:border-text-muted/50 disabled:opacity-40"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+
+            <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2.5">
+              <div className="min-w-0">
                 <p className="text-xs font-medium text-text">Modo ruleta</p>
                 {!canUseRoulette && (
                   <p className="mt-0.5 text-[11px] text-text-muted">
@@ -1217,6 +1152,81 @@ export function DrawsModule({
                 />
               </button>
             </div>
+
+            {drawMode === 'members' &&
+              latestMembersDraw &&
+              latestWinnerIds.size > 0 && (
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-text">
+                      Excluir ganadores del último sorteo
+                    </p>
+                    {!canExcludePrevious && (
+                      <p className="mt-0.5 text-[11px] text-text-muted">
+                        Quedarían menos de 2 integrantes.
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={excludePrevious}
+                    disabled={!canExcludePrevious}
+                    onClick={handleToggleExcludePrevious}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-40 ${
+                      excludePrevious ? 'bg-accent' : 'bg-surface-elevated'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-text transition-transform ${
+                        excludePrevious ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
+            {!eventsUnavailable &&
+              (orderedEvents.length > 0 || Boolean(selectedEventId)) && (
+                <div className="flex min-h-[48px] items-center justify-between gap-3 px-3.5 py-2.5">
+                  <label
+                    htmlFor="draw-event"
+                    className="shrink-0 text-xs font-medium text-text"
+                  >
+                    Evento
+                  </label>
+                  <select
+                    id="draw-event"
+                    value={selectedEventId}
+                    onChange={(e) => setSelectedEventId(e.target.value)}
+                    className={`min-w-0 max-w-[65%] truncate rounded-lg bg-transparent py-1 pr-1 pl-2 text-right text-xs focus:outline-none ${
+                      selectedEventId
+                        ? 'font-medium text-text'
+                        : 'text-text-muted'
+                    }`}
+                  >
+                    <option value="" className="bg-surface text-text">
+                      Ninguno
+                    </option>
+                    {orderedEvents.map((ev) => {
+                      const range = formatEventDateRange(
+                        ev.event_date,
+                        ev.end_date
+                      );
+                      return (
+                        <option
+                          key={ev.id}
+                          value={ev.id}
+                          className="bg-surface text-text"
+                        >
+                          {ev.title}
+                          {range ? ` (${range})` : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
           </div>
 
           <button

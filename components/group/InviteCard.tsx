@@ -65,7 +65,14 @@ export function InviteCard({ group, onError }: InviteCardProps) {
   return (
     <section className="rounded-2xl border border-border bg-surface p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="font-display text-sm font-bold text-text">Invitación</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="font-display text-sm font-bold text-text">
+            Invitación
+          </h2>
+          <span className="font-mono text-xs text-text-muted">
+            {group.invite_code}
+          </span>
+        </div>
         <span className="text-[11px] text-text-muted">
           {group.is_public_view ? 'Vista pública' : 'Privado'}
         </span>

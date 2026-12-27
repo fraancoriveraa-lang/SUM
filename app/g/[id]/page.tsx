@@ -18,7 +18,7 @@ import {
 } from '../../../lib/money';
 import type { GroupEvent } from '../../../lib/types';
 
-function ChevronIcon({ open }: { open: boolean }) {
+function ChevronRightIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -28,14 +28,14 @@ function ChevronIcon({ open }: { open: boolean }) {
       strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`h-4 w-4 shrink-0 text-text-muted transition-transform ${
-        open ? 'rotate-180' : ''
-      }`}
+      className="h-3.5 w-3.5 shrink-0 text-text-muted/70"
     >
-      <path d="M5 8l5 5 5-5" />
+      <path d="M8 5l5 5-5 5" />
     </svg>
   );
 }
+
+const PAST_EVENTS_INITIAL_LIMIT = 3;
 
 export default function GroupHomePage() {
   const {
@@ -55,7 +55,7 @@ export default function GroupHomePage() {
   } = useGroupContext();
 
   const [createEventOpen, setCreateEventOpen] = useState(false);
-  const [showPastEvents, setShowPastEvents] = useState(false);
+  const [showAllPastEvents, setShowAllPastEvents] = useState(false);
 
   const { myNetCents, pendingTransfersCount } = useMemo(() => {
     const balances = calculateBalances(
@@ -143,6 +143,15 @@ export default function GroupHomePage() {
     return { activeEventRows: active, pastEventRows: past };
   }, [events, expenses, draws, secretSantas, todayStr]);
 
+  const hasActiveEvents = !eventsUnavailable && activeEventRows.length > 0;
+  const visiblePastEvents = showAllPastEvents
+    ? pastEventRows
+    : pastEventRows.slice(0, PAST_EVENTS_INITIAL_LIMIT);
+  const hiddenPastCount = Math.max(
+    0,
+    pastEventRows.length - PAST_EVENTS_INITIAL_LIMIT
+  );
+
   const latestDraw = draws[0] ?? null;
   const latestSecretSanta = secretSantas[0] ?? null;
   const latestSecretSantaEvent = useMemo(() => {
@@ -164,29 +173,210 @@ export default function GroupHomePage() {
     await reload();
   }
 
-  return (
-    <div className="space-y-4">
-      {/* 1. Eventos (protagonista arriba) */}
-      {!eventsUnavailable && (
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold text-text-muted">
-              Eventos
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setCreateEventOpen(true);
-              }}
-              className="rounded-xl border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-text transition hover:border-text-muted/50"
-            >
-              + Nuevo evento
-            </button>
-          </div>
+  const accountsCard = (
+    <section className="rounded-2xl border border-border/80 bg-surface px-4 pt-4 pb-2">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+            Cuentas
+          </p>
 
-          {activeEventRows.length > 0 ? (
-            <div className="space-y-2.5">
+          {pendingTransfersCount > 0 ? (
+            mySeat ? (
+              <>
+                <p
+                  className={`mt-1.5 font-display text-2xl font-extrabold tabular-nums ${
+                    myNetCents > 0
+                      ? 'text-positive'
+                      : myNetCents < 0
+                        ? 'text-negative'
+                        : 'text-text'
+                  }`}
+                >
+                  {myNetCents > 0
+                    ? `+${formatMoney(myNetCents, group.currency)}`
+                    : myNetCents < 0
+                      ? `-${formatMoney(Math.abs(myNetCents), group.currency)}`
+                      : formatMoney(0, group.currency)}
+                </p>
+                <p className="mt-0.5 text-xs tabular-nums text-text-muted">
+                  {pendingTransfersCount} por saldar
+                </p>
+              </>
+            ) : (
+              <p className="mt-1.5 font-display text-xl font-extrabold tabular-nums text-text">
+                {pendingTransfersCount} por saldar
+              </p>
+            )
+          ) : (
+            <p className="mt-1.5 font-display text-xl font-bold text-positive">
+              Todo saldado
+            </p>
+          )}
+        </div>
+
+        <Link
+          href={`${basePath}/gastos?new=1`}
+          className="shrink-0 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105"
+        >
+          + Gasto
+        </Link>
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 divide-x divide-border/50 border-t border-border/60 pt-1">
+        <Link
+          href={`${basePath}/gastos`}
+          className="flex min-h-[40px] items-center justify-center text-xs font-semibold text-text transition hover:text-accent-bright"
+        >
+          Movimientos
+        </Link>
+        <Link
+          href={`${basePath}/gastos?view=saldos`}
+          className="flex min-h-[40px] items-center justify-center text-xs font-semibold text-text-muted transition hover:text-text"
+        >
+          Saldos
+        </Link>
+      </div>
+    </section>
+  );
+
+  const pastEventsList = (
+    <>
+      <ul className="divide-y divide-border/60">
+        {visiblePastEvents.map(({ event, totalCents, dateLabel }) => (
+          <li key={event.id}>
+            <Link
+              href={`${basePath}/eventos/${event.id}`}
+              className="flex items-center justify-between gap-3 py-2.5 transition hover:opacity-80"
+            >
+              <div className="flex min-w-0 items-baseline gap-1.5">
+                <span className="truncate text-sm font-medium text-text">
+                  {event.title}
+                </span>
+                {dateLabel && (
+                  <span className="shrink-0 text-xs tabular-nums text-text-muted">
+                    · {dateLabel}
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <span className="text-xs tabular-nums text-text-muted">
+                  {totalCents > 0
+                    ? formatMoney(totalCents, group.currency)
+                    : 'Sin gastos'}
+                </span>
+                <ChevronRightIcon />
+              </div>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      {hiddenPastCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowAllPastEvents((prev) => !prev)}
+          className="mt-1 py-1 text-xs font-medium text-text-muted transition hover:text-text"
+        >
+          {showAllPastEvents ? 'Ver menos' : `Ver ${hiddenPastCount} más`}
+        </button>
+      )}
+    </>
+  );
+
+  const activitiesCards = (
+    <>
+      {latestDraw && (
+        <Link
+          href={`${basePath}/sorteos`}
+          className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-surface px-4 py-3.5 transition hover:bg-surface-elevated/60 active:scale-[0.99]"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+              Sorteos
+            </p>
+            <div className="mt-1 flex items-center gap-1.5">
+              <p className="truncate font-display text-sm font-semibold text-text">
+                {latestDraw.title}
+              </p>
+              {latestDraw.draw_type === 'items' && (
+                <span className="shrink-0 text-[11px] text-text-muted">
+                  · Opciones
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 truncate text-xs font-medium text-accent-bright">
+              {latestDraw.winners
+                .map((w) =>
+                  latestDraw.draw_type === 'members' && w.member_id === null
+                    ? `${w.display_name} (invitado)`
+                    : w.display_name
+                )
+                .join(', ')}
+              <span className="font-normal text-text-muted">
+                {' '}
+                · {formatTimestampDate(latestDraw.created_at)}
+              </span>
+            </p>
+          </div>
+          <ChevronRightIcon />
+        </Link>
+      )}
+
+      {latestSecretSanta && (
+        <Link
+          href={`${basePath}/amigo-invisible`}
+          className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-surface px-4 py-3.5 transition hover:bg-surface-elevated/60 active:scale-[0.99]"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+              Amigo Invisible
+            </p>
+            <p className="mt-1 truncate font-display text-sm font-semibold text-text">
+              {latestSecretSanta.title}
+            </p>
+            {(latestSecretSanta.budget_label || latestSecretSantaDateLabel) && (
+              <p className="mt-0.5 truncate text-xs tabular-nums text-text-muted">
+                {[latestSecretSanta.budget_label, latestSecretSantaDateLabel]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
+          </div>
+          <ChevronRightIcon />
+        </Link>
+      )}
+    </>
+  );
+
+  const inviteSection =
+    activeMembers.length <= 3 ? (
+      <InviteCard group={group} onError={setError} />
+    ) : null;
+
+  return (
+    <div className="space-y-5 pb-8">
+      {hasActiveEvents ? (
+        /* Caso 1: Hay eventos activos */
+        <>
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+                Eventos
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setCreateEventOpen(true);
+                }}
+                className="py-0.5 text-xs font-medium text-accent-bright transition hover:brightness-110"
+              >
+                + Nuevo
+              </button>
+            </div>
+
+            <div className="space-y-2">
               {activeEventRows.map(
                 ({
                   event,
@@ -197,275 +387,136 @@ export default function GroupHomePage() {
                   secretSantasCount,
                 }) => {
                   const isOngoing = status === 'ongoing';
+                  const extras: string[] = [];
+                  if (dateLabel) extras.push(dateLabel);
+                  if (secretSantasCount > 0) extras.push('Amigo Invisible');
+                  if (drawsCount > 0) {
+                    extras.push(
+                      `${drawsCount} ${drawsCount === 1 ? 'sorteo' : 'sorteos'}`
+                    );
+                  }
+
                   return (
                     <Link
                       key={event.id}
                       href={`${basePath}/eventos/${event.id}`}
-                      className={`block rounded-2xl border bg-surface-elevated p-4 transition hover:brightness-105 active:scale-[0.99] ${
+                      className={`block rounded-2xl bg-surface-elevated px-4 py-3.5 transition hover:brightness-105 active:scale-[0.99] ${
                         isOngoing
-                          ? 'border-border/90 border-l-[3px] border-l-accent-bright'
-                          : 'border-text-muted/35'
+                          ? 'border border-border/50 border-l-[3px] border-l-accent-bright'
+                          : 'border border-border/60'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="truncate font-display text-base font-semibold text-text">
+                          {event.title}
+                        </p>
+                        <div className="flex shrink-0 items-center gap-1">
                           <span
-                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                              isOngoing
-                                ? 'bg-accent/15 text-accent-bright'
-                                : 'border border-border bg-surface text-text'
+                            className={`tabular-nums ${
+                              totalCents > 0
+                                ? 'font-display text-base font-semibold text-text'
+                                : 'text-xs font-medium text-text-muted'
                             }`}
                           >
-                            {isOngoing ? 'En curso' : 'Próximo'}
+                            {totalCents > 0
+                              ? formatMoney(totalCents, group.currency)
+                              : 'Sin gastos'}
                           </span>
-                          {dateLabel && (
-                            <span className="text-xs tabular-nums text-text-muted">
-                              {dateLabel}
-                            </span>
-                          )}
+                          <ChevronRightIcon />
                         </div>
-                        <span aria-hidden="true" className="text-text-muted">
-                          →
+                      </div>
+
+                      <p className="mt-1 truncate text-xs tabular-nums text-text-muted">
+                        <span
+                          className={
+                            isOngoing
+                              ? 'font-medium text-accent-bright'
+                              : 'text-text-muted'
+                          }
+                        >
+                          • {isOngoing ? 'En curso' : 'Próximo'}
                         </span>
-                      </div>
-
-                      <p className="mt-2 truncate font-display text-lg font-semibold leading-snug text-text">
-                        {event.title}
+                        {extras.length > 0 && ` · ${extras.join(' · ')}`}
                       </p>
-
-                      <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
-                        {totalCents > 0 ? (
-                          <span className="font-display text-lg font-semibold tabular-nums text-text">
-                            {formatMoney(totalCents, group.currency)}
-                          </span>
-                        ) : (
-                          <span className="text-xs font-medium text-text-muted">
-                            Sin gastos
-                          </span>
-                        )}
-
-                        {(secretSantasCount > 0 || drawsCount > 0) && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {secretSantasCount > 0 && (
-                              <span className="rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
-                                Amigo Invisible
-                              </span>
-                            )}
-                            {drawsCount > 0 && (
-                              <span className="rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-text-muted">
-                                {drawsCount}{' '}
-                                {drawsCount === 1 ? 'sorteo' : 'sorteos'}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
                     </Link>
                   );
                 }
               )}
             </div>
-          ) : (
-            <p className="rounded-2xl border border-dashed border-border px-4 py-3.5 text-xs text-text-muted">
-              {pastEventRows.length > 0
-                ? 'Sin eventos próximos'
-                : 'Sin eventos todavía'}
-            </p>
-          )}
+          </section>
+
+          {accountsCard}
+          {activitiesCards}
+          {inviteSection}
 
           {pastEventRows.length > 0 && (
-            <div className="overflow-hidden rounded-2xl border border-border bg-surface/80">
+            <section>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <h2 className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+                  Eventos anteriores
+                </h2>
+              </div>
+              {pastEventsList}
+            </section>
+          )}
+        </>
+      ) : !eventsUnavailable && pastEventRows.length > 0 ? (
+        /* Caso 2: Sin activos, pero con eventos anteriores */
+        <>
+          {accountsCard}
+          {activitiesCards}
+          {inviteSection}
+
+          <section>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <h2 className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+                Eventos
+              </h2>
               <button
                 type="button"
-                aria-expanded={showPastEvents}
-                onClick={() => setShowPastEvents((prev) => !prev)}
-                className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-surface-elevated/40"
+                onClick={() => {
+                  setError(null);
+                  setCreateEventOpen(true);
+                }}
+                className="py-0.5 text-xs font-medium text-accent-bright transition hover:brightness-110"
               >
-                <span className="text-xs font-semibold text-text-muted">
-                  Eventos anteriores{' '}
-                  <span className="font-normal tabular-nums">
-                    ({pastEventRows.length})
-                  </span>
-                </span>
-                <ChevronIcon open={showPastEvents} />
+                + Nuevo
               </button>
-
-              {showPastEvents && (
-                <ul className="divide-y divide-border/70 border-t border-border">
-                  {pastEventRows.map(({ event, totalCents, dateLabel }) => (
-                    <li key={event.id}>
-                      <Link
-                        href={`${basePath}/eventos/${event.id}`}
-                        className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-surface-elevated/40"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-medium text-text">
-                            {event.title}
-                          </p>
-                          {dateLabel && (
-                            <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">
-                              {dateLabel}
-                            </p>
-                          )}
-                        </div>
-                        <span className="shrink-0 text-xs tabular-nums text-text-muted">
-                          {totalCents > 0
-                            ? formatMoney(totalCents, group.currency)
-                            : 'Sin gastos'}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
+            {pastEventsList}
+          </section>
+        </>
+      ) : (
+        /* Caso 3: 0 eventos en total */
+        <>
+          {accountsCard}
+
+          {!eventsUnavailable && (
+            <section className="space-y-2">
+              <h2 className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+                Eventos
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setCreateEventOpen(true);
+                }}
+                className="block w-full rounded-2xl border border-dashed border-border bg-surface/40 px-4 py-3.5 text-left transition hover:border-text-muted/50 hover:bg-surface/70 active:scale-[0.99]"
+              >
+                <p className="text-sm font-semibold text-text">
+                  + Creá tu primer evento
+                </p>
+                <p className="mt-0.5 text-xs text-text-muted">
+                  Viajes, cenas o cumpleaños
+                </p>
+              </button>
+            </section>
           )}
-        </section>
-      )}
 
-      {/* 2. Cuentas (compacto, sin eventos duplicados) */}
-      <section className="rounded-2xl border border-border bg-surface p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-              Cuentas
-            </p>
-            {pendingTransfersCount > 0 ? (
-              <p className="mt-1 font-display text-xl font-extrabold tabular-nums text-text">
-                {pendingTransfersCount} por saldar
-              </p>
-            ) : (
-              <p className="mt-1 font-display text-lg font-bold text-positive">
-                Todo saldado
-              </p>
-            )}
-          </div>
-
-          <Link
-            href={`${basePath}/gastos?new=1`}
-            className="shrink-0 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105"
-          >
-            + Gasto
-          </Link>
-        </div>
-
-        {pendingTransfersCount > 0 && mySeat && (
-          <div className="mt-3.5 flex items-center justify-between rounded-xl border border-border bg-bg/70 px-3 py-2.5 text-xs">
-            <span className="text-text-muted">Tu saldo</span>
-            {myNetCents > 0 ? (
-              <span className="font-semibold tabular-nums text-positive">
-                +{formatMoney(myNetCents, group.currency)}
-              </span>
-            ) : myNetCents < 0 ? (
-              <span className="font-semibold tabular-nums text-negative">
-                -{formatMoney(Math.abs(myNetCents), group.currency)}
-              </span>
-            ) : (
-              <span className="font-medium text-text">Al día</span>
-            )}
-          </div>
-        )}
-
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <Link
-            href={`${basePath}/gastos`}
-            className="rounded-xl border border-border bg-surface-elevated px-3 py-2 text-center text-xs font-semibold text-text transition hover:border-text-muted/50"
-          >
-            Movimientos
-          </Link>
-          <Link
-            href={`${basePath}/gastos?view=saldos`}
-            className="rounded-xl border border-border bg-transparent px-3 py-2 text-center text-xs font-medium text-text-muted transition hover:bg-surface-elevated hover:text-text"
-          >
-            Saldos
-          </Link>
-        </div>
-      </section>
-
-      {/* 3. Cards compactas de Sorteos y Amigo Invisible */}
-      <section className="rounded-2xl border border-border bg-surface p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-              Sorteos
-            </p>
-            {latestDraw ? (
-              <>
-                <div className="mt-1 flex items-center gap-1.5">
-                  <p className="truncate font-display text-sm font-bold text-text">
-                    {latestDraw.title}
-                  </p>
-                  {latestDraw.draw_type === 'items' && (
-                    <span className="shrink-0 rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
-                      Opciones
-                    </span>
-                  )}
-                </div>
-                <p className="mt-0.5 text-xs font-medium text-accent-bright">
-                  {latestDraw.winners
-                    .map((w) =>
-                      latestDraw.draw_type === 'members' && w.member_id === null
-                        ? `${w.display_name} (invitado)`
-                        : w.display_name
-                    )
-                    .join(', ')}
-                  <span className="font-normal text-text-muted">
-                    {' '}
-                    · {formatTimestampDate(latestDraw.created_at)}
-                  </span>
-                </p>
-              </>
-            ) : (
-              <p className="mt-1 text-xs text-text-muted">
-                Sin sorteos todavía.
-              </p>
-            )}
-          </div>
-
-          <Link
-            href={`${basePath}/sorteos`}
-            className="shrink-0 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50"
-          >
-            {latestDraw ? 'Ver' : 'Sortear'}
-          </Link>
-        </div>
-      </section>
-
-      {latestSecretSanta && (
-        <section className="rounded-2xl border border-border bg-surface p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-                Amigo Invisible
-              </p>
-              <p className="mt-1 truncate font-display text-sm font-bold text-text">
-                {latestSecretSanta.title}
-              </p>
-              {(latestSecretSanta.budget_label ||
-                latestSecretSantaDateLabel) && (
-                <p className="mt-0.5 truncate text-xs tabular-nums text-text-muted">
-                  {[
-                    latestSecretSanta.budget_label,
-                    latestSecretSantaDateLabel,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              )}
-            </div>
-
-            <Link
-              href={`${basePath}/amigo-invisible`}
-              className="shrink-0 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-semibold text-text transition hover:border-text-muted/50"
-            >
-              Ver
-            </Link>
-          </div>
-        </section>
-      )}
-
-      {activeMembers.length <= 3 && (
-        <InviteCard group={group} onError={setError} />
+          {activitiesCards}
+          {inviteSection}
+        </>
       )}
 
       <EventFormModal

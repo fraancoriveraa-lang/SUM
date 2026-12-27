@@ -695,19 +695,14 @@ export function GroupShell({ children }: { children: ReactNode }) {
           </section>
         ) : (
           <GroupContext.Provider value={contextValue}>
-            <header className="mb-5 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h1 className="truncate font-display text-2xl font-extrabold tracking-[-0.01em] text-text">
-                  {group.name}
-                </h1>
-                <p className="mt-0.5 text-xs tabular-nums text-text-muted">
-                  {activeMembers.length}{' '}
-                  {activeMembers.length === 1 ? 'integrante' : 'integrantes'}
-                </p>
-              </div>
-              <span className="shrink-0 rounded-lg border border-border bg-surface px-2.5 py-1 font-mono text-xs text-text-muted">
-                {group.invite_code}
-              </span>
+            <header className="mb-5">
+              <h1 className="truncate font-display text-2xl font-extrabold tracking-[-0.01em] text-text">
+                {group.name}
+              </h1>
+              <p className="mt-0.5 text-xs tabular-nums text-text-muted">
+                {activeMembers.length}{' '}
+                {activeMembers.length === 1 ? 'integrante' : 'integrantes'}
+              </p>
             </header>
 
             {error && (

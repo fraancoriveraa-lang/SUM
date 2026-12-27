@@ -4,6 +4,11 @@ import Link from 'next/link';
 import { useMemo } from 'react';
 import { useGroupContext } from '../../../../components/group/GroupContext';
 import {
+  formatMatchResultSummary,
+  getTournamentChampionName,
+  sortTournaments,
+} from '../../../../lib/games';
+import {
   calculateBalances,
   calculateMinimumTransfers,
   formatEventDateRange,
@@ -13,6 +18,7 @@ import {
   isEventActiveStatus,
   sortEventsByPriority,
 } from '../../../../lib/money';
+import type { Member } from '../../../../lib/types';
 
 export default function GroupActivitiesPage() {
   const {
@@ -24,7 +30,17 @@ export default function GroupActivitiesPage() {
     settlements,
     draws,
     secretSantas,
+    gameMatches,
+    tournaments,
   } = useGroupContext();
+
+  const memberById = useMemo(() => {
+    const map = new Map<string, Member>();
+    for (const m of members) {
+      map.set(m.id, m);
+    }
+    return map;
+  }, [members]);
 
   const { myNetCents, pendingTransfersCount } = useMemo(() => {
     const balances = calculateBalances(
@@ -74,6 +90,14 @@ export default function GroupActivitiesPage() {
 
   const latestDraw = draws[0] ?? null;
   const latestSecretSanta = secretSantas[0] ?? null;
+  const latestGameMatch = gameMatches[0] ?? null;
+  const topTournament = useMemo(
+    () => sortTournaments(tournaments)[0] ?? null,
+    [tournaments]
+  );
+  const topTournamentChamp = topTournament
+    ? getTournamentChampionName(topTournament, memberById)
+    : null;
   const basePath = `/g/${group.id}`;
 
   return (
@@ -202,6 +226,53 @@ export default function GroupActivitiesPage() {
                   {latestSecretSanta
                     ? latestSecretSanta.title
                     : 'Sin juegos todavía'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <span aria-hidden="true" className="text-text-muted">
+            →
+          </span>
+        </div>
+      </Link>
+
+      <Link
+        href={`${basePath}/juegos`}
+        className="block rounded-2xl border border-border bg-surface p-4 transition hover:border-text-muted/40 hover:bg-surface-elevated/70 active:scale-[0.99]"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-elevated font-display text-sm font-bold text-text">
+                ★
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold text-text">
+                  Juegos
+                </p>
+                <p className="mt-0.5 truncate text-xs text-text-muted">
+                  {topTournament ? (
+                    topTournament.status === 'active' ? (
+                      <>
+                        <span className="font-medium text-accent-bright">
+                          En curso
+                        </span>
+                        : {topTournament.name} · {topTournament.game_name}
+                      </>
+                    ) : (
+                      <>
+                        {topTournament.name}
+                        {topTournamentChamp
+                          ? ` · ${topTournamentChamp}`
+                          : ` · ${topTournament.game_name}`}
+                      </>
+                    )
+                  ) : latestGameMatch ? (
+                    `${latestGameMatch.game_name} · ${formatMatchResultSummary(latestGameMatch, memberById)}`
+                  ) : (
+                    'Sin torneos todavía'
+                  )}
                 </p>
               </div>
             </div>

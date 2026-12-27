@@ -4,6 +4,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import {
+  formatMatchResultSummary,
+  getTournamentChampionName,
+  sortTournaments,
+} from '../../lib/games';
+import {
   formatExpressionForDisplay,
   hasMathOperator,
 } from '../../lib/math-input';
@@ -49,7 +54,9 @@ function buildUnlinkDescription(
   title: string,
   expensesCount: number,
   drawsCount: number,
-  secretSantasCount: number
+  secretSantasCount: number,
+  matchesCount: number,
+  tournamentsCount: number
 ): string {
   const parts: string[] = [];
   if (expensesCount > 0) {
@@ -65,6 +72,16 @@ function buildUnlinkDescription(
       `${secretSantasCount} ${
         secretSantasCount === 1 ? 'Amigo Invisible' : 'juegos de Amigo Invisible'
       }`
+    );
+  }
+  if (tournamentsCount > 0) {
+    parts.push(
+      `${tournamentsCount} ${tournamentsCount === 1 ? 'torneo' : 'torneos'}`
+    );
+  }
+  if (matchesCount > 0) {
+    parts.push(
+      `${matchesCount} ${matchesCount === 1 ? 'partida' : 'partidas'}`
     );
   }
 
@@ -94,6 +111,8 @@ export function EventDetailView({ eventId }: { eventId: string }) {
     eventsUnavailable,
     draws,
     secretSantas,
+    gameMatches,
+    tournaments,
     onEventCreated,
     reload,
     setError,
@@ -163,6 +182,16 @@ export function EventDetailView({ eventId }: { eventId: string }) {
   const eventSecretSantas = useMemo(
     () => secretSantas.filter((ss) => ss.event_id === eventId),
     [secretSantas, eventId]
+  );
+
+  const eventMatches = useMemo(
+    () => gameMatches.filter((m) => m.event_id === eventId),
+    [gameMatches, eventId]
+  );
+
+  const eventTournaments = useMemo(
+    () => sortTournaments(tournaments.filter((t) => t.event_id === eventId)),
+    [tournaments, eventId]
   );
 
   function getMemberLabel(memberId: string): string {
@@ -679,8 +708,104 @@ export function EventDetailView({ eventId }: { eventId: string }) {
         </section>
       )}
 
-      {/* Bloque 4: Acciones discretas para sumar actividades al evento */}
+      {/* Bloque 4: Torneos y partidas vinculados (solo si hay al menos 1) */}
+      {(eventTournaments.length > 0 || eventMatches.length > 0) && (
+        <section className="rounded-2xl border border-border bg-surface p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
+              Juegos
+            </p>
+            <Link
+              href={`${basePath}/juegos?eventId=${event.id}`}
+              className="text-[11px] font-medium text-text-muted transition hover:text-text"
+            >
+              Ver todos →
+            </Link>
+          </div>
+          <ul className="mt-2.5 space-y-2">
+            {eventTournaments.map((t) => {
+              const champ = getTournamentChampionName(t, memberById);
+              const tDate = formatEventDateRange(t.played_at, null);
+              return (
+                <li key={t.id}>
+                  <Link
+                    href={`${basePath}/juegos/torneos/${t.id}`}
+                    className="block rounded-xl border border-border/80 bg-bg/60 px-3.5 py-2.5 transition hover:border-text-muted/40"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate font-display text-sm font-semibold text-text">
+                        {t.name}
+                      </p>
+                      {tDate && (
+                        <span className="shrink-0 text-[11px] tabular-nums text-text-muted">
+                          {tDate}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-text-muted">
+                      <span>{t.game_name}</span>
+                      {' · '}
+                      {t.status === 'active' ? (
+                        <span className="font-medium text-accent-bright">
+                          En curso
+                        </span>
+                      ) : champ ? (
+                        <span className="font-medium text-text">
+                          Campeón: {champ}
+                        </span>
+                      ) : (
+                        <span>Finalizado</span>
+                      )}
+                    </p>
+                  </Link>
+                </li>
+              );
+            })}
+
+            {eventMatches.map((match) => (
+              <li key={match.id}>
+                <Link
+                  href={`${basePath}/juegos?eventId=${event.id}`}
+                  className="block rounded-xl border border-border/80 bg-bg/60 px-3.5 py-2.5 transition hover:border-text-muted/40"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate font-display text-sm font-semibold text-text">
+                      {match.game_name}
+                    </p>
+                    <span className="shrink-0 text-[11px] tabular-nums text-text-muted">
+                      {formatShortDate(match.played_at)}
+                    </span>
+                  </div>
+                  <p
+                    className={`mt-0.5 truncate text-xs font-medium ${
+                      match.outcome === 'win'
+                        ? 'text-accent-bright'
+                        : 'text-text-muted'
+                    }`}
+                  >
+                    {formatMatchResultSummary(match, memberById)}
+                  </p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Bloque 5: Acciones discretas para sumar actividades al evento */}
       <div className="flex flex-wrap items-center gap-2">
+        <Link
+          href={`${basePath}/juegos?new=tournament&eventId=${event.id}`}
+          className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
+        >
+          + Torneo
+        </Link>
+        <Link
+          href={`${basePath}/juegos?new=1&eventId=${event.id}`}
+          className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
+        >
+          + Partida
+        </Link>
         <Link
           href={`${basePath}/sorteos?eventId=${event.id}`}
           className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
@@ -742,7 +867,9 @@ export function EventDetailView({ eventId }: { eventId: string }) {
           event.title,
           eventExpenses.length,
           eventDraws.length,
-          eventSecretSantas.length
+          eventSecretSantas.length,
+          eventMatches.length,
+          eventTournaments.length
         )}
         confirmLabel="Sí, eliminar"
         tone="danger"

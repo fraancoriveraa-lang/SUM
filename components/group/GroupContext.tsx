@@ -17,12 +17,15 @@ import type {
   Expense,
   ExpenseSplit,
   ExpenseWithSplits,
+  GameMatch,
   Group,
   GroupEvent,
   Member,
   SecretSanta,
   SecretSantaHint,
   Settlement,
+  Tournament,
+  TournamentMatch,
 } from '../../lib/types';
 import { getErrorMessage } from '../../lib/utils';
 
@@ -42,6 +45,11 @@ type GroupContextValue = {
   secretSantas: SecretSanta[];
   secretSantaHints: SecretSantaHint[];
   secretSantasUnavailable: boolean;
+  gameMatches: GameMatch[];
+  gameMatchesUnavailable: boolean;
+  tournaments: Tournament[];
+  tournamentMatches: TournamentMatch[];
+  tournamentsUnavailable: boolean;
   error: string | null;
   setError: (message: string | null) => void;
   reload: () => Promise<void>;
@@ -58,6 +66,10 @@ type GroupContextValue = {
     memberId: string,
     hint: SecretSantaHint | null
   ) => void;
+  onGameMatchSaved: (match: GameMatch) => void;
+  onGameMatchDeleted: (matchId: string) => void;
+  onTournamentUpdated: (tournament: Tournament) => void;
+  onTournamentDeleted: (tournamentId: string) => void;
   onGroupDeleted: () => void;
 };
 
@@ -171,6 +183,13 @@ export function GroupShell({ children }: { children: ReactNode }) {
     []
   );
   const [secretSantasUnavailable, setSecretSantasUnavailable] = useState(false);
+  const [gameMatches, setGameMatches] = useState<GameMatch[]>([]);
+  const [gameMatchesUnavailable, setGameMatchesUnavailable] = useState(false);
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const [tournamentMatches, setTournamentMatches] = useState<TournamentMatch[]>(
+    []
+  );
+  const [tournamentsUnavailable, setTournamentsUnavailable] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState(false);
@@ -198,6 +217,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
       setDraws([]);
       setSecretSantas([]);
       setSecretSantaHints([]);
+      setGameMatches([]);
+      setTournaments([]);
+      setTournamentMatches([]);
       setNotFoundError(true);
       return;
     }
@@ -210,6 +232,8 @@ export function GroupShell({ children }: { children: ReactNode }) {
       drawsRes,
       eventsRes,
       secretSantasRes,
+      gameMatchesRes,
+      tournamentsRes,
     ] = await Promise.all([
         supabase
           .from('group_members')
@@ -255,6 +279,22 @@ export function GroupShell({ children }: { children: ReactNode }) {
             'id, group_id, event_id, title, budget_label, participants, exclusions, excluded_previous_id, created_by_user_id, created_by_name, created_at'
           )
           .eq('group_id', id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('game_matches')
+          .select(
+            'id, group_id, event_id, game_name, game_key, format, outcome, sides, note, played_at, created_by_user_id, created_by_name, created_at, updated_at'
+          )
+          .eq('group_id', id)
+          .order('played_at', { ascending: false })
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('tournaments')
+          .select(
+            'id, group_id, event_id, name, game_name, game_key, mode, entry_type, status, seeding, bracket_size, total_rounds, entrants, champion_entrant_id, played_at, note, created_by_user_id, created_by_name, created_at, updated_at'
+          )
+          .eq('group_id', id)
+          .order('played_at', { ascending: false })
           .order('created_at', { ascending: false }),
       ]);
 
@@ -397,6 +437,59 @@ export function GroupShell({ children }: { children: ReactNode }) {
         }
       } else {
         setSecretSantaHints([]);
+      }
+    }
+
+    if (gameMatchesRes.error) {
+      if (isMissingSchemaError(gameMatchesRes.error, 'game_matches')) {
+        setGameMatchesUnavailable(true);
+        setGameMatches([]);
+      } else {
+        throw gameMatchesRes.error;
+      }
+    } else {
+      setGameMatchesUnavailable(false);
+      setGameMatches((gameMatchesRes.data ?? []) as GameMatch[]);
+    }
+
+    if (tournamentsRes.error) {
+      if (isMissingSchemaError(tournamentsRes.error, 'tournaments')) {
+        setTournamentsUnavailable(true);
+        setTournaments([]);
+        setTournamentMatches([]);
+      } else {
+        throw tournamentsRes.error;
+      }
+    } else {
+      const loadedTournaments = (tournamentsRes.data ?? []) as Tournament[];
+      setTournamentsUnavailable(false);
+      setTournaments(loadedTournaments);
+
+      const bracketIds = loadedTournaments
+        .filter((t) => t.mode === 'bracket')
+        .map((t) => t.id);
+
+      if (bracketIds.length > 0) {
+        const { data: tmData, error: tmError } = await supabase
+          .from('tournament_matches')
+          .select(
+            'id, tournament_id, group_id, round, match_index, entrant_a_id, entrant_b_id, score_a, score_b, winner_entrant_id, is_bye, status, updated_at'
+          )
+          .in('tournament_id', bracketIds)
+          .order('round', { ascending: true })
+          .order('match_index', { ascending: true });
+
+        if (tmError) {
+          if (isMissingSchemaError(tmError, 'tournament_matches')) {
+            setTournamentMatches([]);
+          } else {
+            throw tmError;
+          }
+        } else {
+          setTournamentMatches((tmData ?? []) as TournamentMatch[]);
+        }
+      } else {
+        setTournamentMatches([]);
       }
     }
 
@@ -571,6 +664,37 @@ export function GroupShell({ children }: { children: ReactNode }) {
     []
   );
 
+  const handleGameMatchSaved = useCallback((saved: GameMatch) => {
+    setGameMatchesUnavailable(false);
+    setGameMatches((prev) => {
+      const next = [saved, ...prev.filter((m) => m.id !== saved.id)];
+      return next.sort((a, b) => {
+        const dateDiff = b.played_at.localeCompare(a.played_at);
+        if (dateDiff !== 0) return dateDiff;
+        return b.created_at.localeCompare(a.created_at);
+      });
+    });
+  }, []);
+
+  const handleGameMatchDeleted = useCallback((matchId: string) => {
+    setGameMatches((prev) => prev.filter((m) => m.id !== matchId));
+  }, []);
+
+  const handleTournamentUpdated = useCallback((updated: Tournament) => {
+    setTournamentsUnavailable(false);
+    setTournaments((prev) => [
+      updated,
+      ...prev.filter((t) => t.id !== updated.id),
+    ]);
+  }, []);
+
+  const handleTournamentDeleted = useCallback((tournamentId: string) => {
+    setTournaments((prev) => prev.filter((t) => t.id !== tournamentId));
+    setTournamentMatches((prev) =>
+      prev.filter((m) => m.tournament_id !== tournamentId)
+    );
+  }, []);
+
   const handleGroupDeleted = useCallback(() => {
     setGroup(null);
     setMembers([]);
@@ -580,6 +704,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
     setDraws([]);
     setSecretSantas([]);
     setSecretSantaHints([]);
+    setGameMatches([]);
+    setTournaments([]);
+    setTournamentMatches([]);
     router.replace('/');
   }, [router]);
 
@@ -593,7 +720,8 @@ export function GroupShell({ children }: { children: ReactNode }) {
     pathname.startsWith(`${basePath}/actividades`) ||
     pathname.startsWith(`${basePath}/gastos`) ||
     pathname.startsWith(`${basePath}/sorteos`) ||
-    pathname.startsWith(`${basePath}/amigo-invisible`);
+    pathname.startsWith(`${basePath}/amigo-invisible`) ||
+    pathname.startsWith(`${basePath}/juegos`);
 
   const contextValue = useMemo<GroupContextValue | null>(() => {
     if (!group) return null;
@@ -613,6 +741,11 @@ export function GroupShell({ children }: { children: ReactNode }) {
       secretSantas,
       secretSantaHints,
       secretSantasUnavailable,
+      gameMatches,
+      gameMatchesUnavailable,
+      tournaments,
+      tournamentMatches,
+      tournamentsUnavailable,
       error,
       setError,
       reload,
@@ -625,6 +758,10 @@ export function GroupShell({ children }: { children: ReactNode }) {
       onSecretSantaCreated: handleSecretSantaCreated,
       onSecretSantaDeleted: handleSecretSantaDeleted,
       onSecretSantaHintSaved: handleSecretSantaHintSaved,
+      onGameMatchSaved: handleGameMatchSaved,
+      onGameMatchDeleted: handleGameMatchDeleted,
+      onTournamentUpdated: handleTournamentUpdated,
+      onTournamentDeleted: handleTournamentDeleted,
       onGroupDeleted: handleGroupDeleted,
     };
   }, [
@@ -643,6 +780,11 @@ export function GroupShell({ children }: { children: ReactNode }) {
     secretSantas,
     secretSantaHints,
     secretSantasUnavailable,
+    gameMatches,
+    gameMatchesUnavailable,
+    tournaments,
+    tournamentMatches,
+    tournamentsUnavailable,
     error,
     reload,
     handleMemberAdded,
@@ -654,6 +796,10 @@ export function GroupShell({ children }: { children: ReactNode }) {
     handleSecretSantaCreated,
     handleSecretSantaDeleted,
     handleSecretSantaHintSaved,
+    handleGameMatchSaved,
+    handleGameMatchDeleted,
+    handleTournamentUpdated,
+    handleTournamentDeleted,
     handleGroupDeleted,
   ]);
 

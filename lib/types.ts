@@ -158,3 +158,87 @@ export type SecretSantaAssignmentResult = {
   receiver_name: string;
   hint_text: string | null;
 };
+
+export type GameFormat = '1v1' | 'teams' | 'ffa';
+export type GameOutcome = 'win' | 'draw';
+
+export type GameMatchPlayer = {
+  member_id: string | null;
+  display_name: string;
+};
+
+export type GameMatchSide = {
+  id: string;
+  label: string | null;
+  players: GameMatchPlayer[];
+  score: string | null;
+  is_winner: boolean;
+};
+
+export type GameMatch = {
+  id: string;
+  group_id: string;
+  event_id: string | null;
+  game_name: string;
+  game_key: string;
+  format: GameFormat;
+  outcome: GameOutcome;
+  sides: GameMatchSide[];
+  note: string | null;
+  played_at: string;
+  created_by_user_id: string | null;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TournamentMode = 'bracket' | 'quick';
+export type TournamentEntryType = 'solo' | 'team';
+export type TournamentStatus = 'active' | 'completed';
+export type TournamentSeeding = 'random' | 'manual';
+export type TournamentMatchStatus = 'pending' | 'completed' | 'bye';
+
+export type TournamentEntrant = {
+  id: string;
+  label: string | null;
+  players: GameMatchPlayer[];
+};
+
+export type Tournament = {
+  id: string;
+  group_id: string;
+  event_id: string | null;
+  name: string;
+  game_name: string;
+  game_key: string;
+  mode: TournamentMode;
+  entry_type: TournamentEntryType;
+  status: TournamentStatus;
+  seeding: TournamentSeeding;
+  bracket_size: number | null;
+  total_rounds: number | null;
+  entrants: TournamentEntrant[];
+  champion_entrant_id: string | null;
+  played_at: string;
+  note: string | null;
+  created_by_user_id: string | null;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TournamentMatch = {
+  id: string;
+  tournament_id: string;
+  group_id: string;
+  round: number;
+  match_index: number;
+  entrant_a_id: string | null;
+  entrant_b_id: string | null;
+  score_a: string | null;
+  score_b: string | null;
+  winner_entrant_id: string | null;
+  is_bye: boolean;
+  status: TournamentMatchStatus;
+  updated_at: string;
+};

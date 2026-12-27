@@ -6,10 +6,15 @@ import { copyText } from '../../lib/utils';
 
 type InviteCardProps = {
   group: Group;
+  subtle?: boolean;
   onError: (message: string | null) => void;
 };
 
-export function InviteCard({ group, onError }: InviteCardProps) {
+export function InviteCard({
+  group,
+  subtle = false,
+  onError,
+}: InviteCardProps) {
   const [origin, setOrigin] = useState('');
   const [copiedInvite, setCopiedInvite] = useState(false);
 
@@ -93,7 +98,11 @@ export function InviteCard({ group, onError }: InviteCardProps) {
         <button
           type="button"
           onClick={handleShareInvite}
-          className="rounded-xl bg-accent px-3 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105"
+          className={
+            subtle
+              ? 'rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-sm font-semibold text-text transition hover:border-text-muted/50'
+              : 'rounded-xl bg-accent px-3 py-2.5 text-sm font-semibold text-accent-text transition hover:brightness-105'
+          }
         >
           Compartir
         </button>

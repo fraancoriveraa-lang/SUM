@@ -523,14 +523,9 @@ export default function HomePage() {
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span className="rounded-lg border border-border bg-surface-elevated px-2.5 py-1 font-mono text-xs text-text-muted">
-                          {group.invite_code}
-                        </span>
-                        <span aria-hidden="true" className="text-text-muted">
-                          →
-                        </span>
-                      </div>
+                      <span aria-hidden="true" className="shrink-0 text-text-muted">
+                        →
+                      </span>
                     </Link>
                   </li>
                 ))}

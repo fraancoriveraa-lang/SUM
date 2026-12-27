@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { EventFormModal } from '../../../components/expenses/EventFormModal';
 import { useGroupContext } from '../../../components/group/GroupContext';
 import { InviteCard } from '../../../components/group/InviteCard';
 import {
@@ -15,6 +16,26 @@ import {
   isEventActiveStatus,
   sortEventsByPriority,
 } from '../../../lib/money';
+import type { GroupEvent } from '../../../lib/types';
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`h-4 w-4 shrink-0 text-text-muted transition-transform ${
+        open ? 'rotate-180' : ''
+      }`}
+    >
+      <path d="M5 8l5 5 5-5" />
+    </svg>
+  );
+}
 
 export default function GroupHomePage() {
   const {
@@ -24,11 +45,17 @@ export default function GroupHomePage() {
     mySeat,
     expenses,
     events,
+    eventsUnavailable,
     settlements,
     draws,
     secretSantas,
+    onEventCreated,
+    reload,
     setError,
   } = useGroupContext();
+
+  const [createEventOpen, setCreateEventOpen] = useState(false);
+  const [showPastEvents, setShowPastEvents] = useState(false);
 
   const { myNetCents, pendingTransfersCount } = useMemo(() => {
     const balances = calculateBalances(
@@ -47,7 +74,7 @@ export default function GroupHomePage() {
 
   const todayStr = getTodayLocalISO();
 
-  const activeEventRows = useMemo(() => {
+  const { activeEventRows, pastEventRows } = useMemo(() => {
     const totalsByEventId = new Map<string, number>();
     for (const exp of expenses) {
       if (!exp.event_id) continue;
@@ -57,18 +84,64 @@ export default function GroupHomePage() {
       );
     }
 
-    return sortEventsByPriority(events, todayStr)
-      .map((ev) => ({
-        event: ev,
-        status: getEventTimeStatus(ev.event_date, ev.end_date, todayStr),
-        totalCents: totalsByEventId.get(ev.id) ?? 0,
-        dateLabel: formatEventDateRange(ev.event_date, ev.end_date),
-      }))
-      .filter((row) => isEventActiveStatus(row.status));
-  }, [events, expenses, todayStr]);
+    const drawsCountByEventId = new Map<string, number>();
+    for (const draw of draws) {
+      if (!draw.event_id) continue;
+      drawsCountByEventId.set(
+        draw.event_id,
+        (drawsCountByEventId.get(draw.event_id) ?? 0) + 1
+      );
+    }
 
-  const visibleActiveEvents = activeEventRows.slice(0, 2);
-  const extraActiveEventsCount = Math.max(0, activeEventRows.length - 2);
+    const secretSantaCountByEventId = new Map<string, number>();
+    for (const ss of secretSantas) {
+      if (!ss.event_id) continue;
+      secretSantaCountByEventId.set(
+        ss.event_id,
+        (secretSantaCountByEventId.get(ss.event_id) ?? 0) + 1
+      );
+    }
+
+    const ordered = sortEventsByPriority(events, todayStr);
+    const active: {
+      event: GroupEvent;
+      status: 'ongoing' | 'upcoming';
+      totalCents: number;
+      dateLabel: string | null;
+      drawsCount: number;
+      secretSantasCount: number;
+    }[] = [];
+    const past: {
+      event: GroupEvent;
+      totalCents: number;
+      dateLabel: string | null;
+    }[] = [];
+
+    for (const ev of ordered) {
+      const status = getEventTimeStatus(ev.event_date, ev.end_date, todayStr);
+      const totalCents = totalsByEventId.get(ev.id) ?? 0;
+      const dateLabel = formatEventDateRange(ev.event_date, ev.end_date);
+
+      if (isEventActiveStatus(status)) {
+        active.push({
+          event: ev,
+          status: status as 'ongoing' | 'upcoming',
+          totalCents,
+          dateLabel,
+          drawsCount: drawsCountByEventId.get(ev.id) ?? 0,
+          secretSantasCount: secretSantaCountByEventId.get(ev.id) ?? 0,
+        });
+      } else {
+        past.push({
+          event: ev,
+          totalCents,
+          dateLabel,
+        });
+      }
+    }
+
+    return { activeEventRows: active, pastEventRows: past };
+  }, [events, expenses, draws, secretSantas, todayStr]);
 
   const latestDraw = draws[0] ?? null;
   const latestSecretSanta = secretSantas[0] ?? null;
@@ -82,15 +155,180 @@ export default function GroupHomePage() {
         latestSecretSantaEvent.end_date
       )
     : null;
+
   const basePath = `/g/${group.id}`;
+
+  async function handleEventSaved(saved: GroupEvent) {
+    setCreateEventOpen(false);
+    onEventCreated(saved);
+    await reload();
+  }
 
   return (
     <div className="space-y-4">
+      {/* 1. Eventos (protagonista arriba) */}
+      {!eventsUnavailable && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-bold text-text-muted">
+              Eventos
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setCreateEventOpen(true);
+              }}
+              className="rounded-xl border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-text transition hover:border-text-muted/50"
+            >
+              + Nuevo evento
+            </button>
+          </div>
+
+          {activeEventRows.length > 0 ? (
+            <div className="space-y-2.5">
+              {activeEventRows.map(
+                ({
+                  event,
+                  status,
+                  totalCents,
+                  dateLabel,
+                  drawsCount,
+                  secretSantasCount,
+                }) => {
+                  const isOngoing = status === 'ongoing';
+                  return (
+                    <Link
+                      key={event.id}
+                      href={`${basePath}/eventos/${event.id}`}
+                      className={`block rounded-2xl border bg-surface-elevated p-4 transition hover:brightness-105 active:scale-[0.99] ${
+                        isOngoing
+                          ? 'border-border/90 border-l-[3px] border-l-accent-bright'
+                          : 'border-text-muted/35'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                              isOngoing
+                                ? 'bg-accent/15 text-accent-bright'
+                                : 'border border-border bg-surface text-text'
+                            }`}
+                          >
+                            {isOngoing ? 'En curso' : 'Próximo'}
+                          </span>
+                          {dateLabel && (
+                            <span className="text-xs tabular-nums text-text-muted">
+                              {dateLabel}
+                            </span>
+                          )}
+                        </div>
+                        <span aria-hidden="true" className="text-text-muted">
+                          →
+                        </span>
+                      </div>
+
+                      <p className="mt-2 truncate font-display text-lg font-semibold leading-snug text-text">
+                        {event.title}
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+                        {totalCents > 0 ? (
+                          <span className="font-display text-lg font-semibold tabular-nums text-text">
+                            {formatMoney(totalCents, group.currency)}
+                          </span>
+                        ) : (
+                          <span className="text-xs font-medium text-text-muted">
+                            Sin gastos
+                          </span>
+                        )}
+
+                        {(secretSantasCount > 0 || drawsCount > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {secretSantasCount > 0 && (
+                              <span className="rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
+                                Amigo Invisible
+                              </span>
+                            )}
+                            {drawsCount > 0 && (
+                              <span className="rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-text-muted">
+                                {drawsCount}{' '}
+                                {drawsCount === 1 ? 'sorteo' : 'sorteos'}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                }
+              )}
+            </div>
+          ) : (
+            <p className="rounded-2xl border border-dashed border-border px-4 py-3.5 text-xs text-text-muted">
+              {pastEventRows.length > 0
+                ? 'Sin eventos próximos'
+                : 'Sin eventos todavía'}
+            </p>
+          )}
+
+          {pastEventRows.length > 0 && (
+            <div className="overflow-hidden rounded-2xl border border-border bg-surface/80">
+              <button
+                type="button"
+                aria-expanded={showPastEvents}
+                onClick={() => setShowPastEvents((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-surface-elevated/40"
+              >
+                <span className="text-xs font-semibold text-text-muted">
+                  Eventos anteriores{' '}
+                  <span className="font-normal tabular-nums">
+                    ({pastEventRows.length})
+                  </span>
+                </span>
+                <ChevronIcon open={showPastEvents} />
+              </button>
+
+              {showPastEvents && (
+                <ul className="divide-y divide-border/70 border-t border-border">
+                  {pastEventRows.map(({ event, totalCents, dateLabel }) => (
+                    <li key={event.id}>
+                      <Link
+                        href={`${basePath}/eventos/${event.id}`}
+                        className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-surface-elevated/40"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-text">
+                            {event.title}
+                          </p>
+                          {dateLabel && (
+                            <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">
+                              {dateLabel}
+                            </p>
+                          )}
+                        </div>
+                        <span className="shrink-0 text-xs tabular-nums text-text-muted">
+                          {totalCents > 0
+                            ? formatMoney(totalCents, group.currency)
+                            : 'Sin gastos'}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 2. Cuentas (compacto, sin eventos duplicados) */}
       <section className="rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold tracking-wide text-text-muted uppercase">
-              Gastos
+              Cuentas
             </p>
             {pendingTransfersCount > 0 ? (
               <p className="mt-1 font-display text-xl font-extrabold tabular-nums text-text">
@@ -128,70 +366,6 @@ export default function GroupHomePage() {
           </div>
         )}
 
-        {visibleActiveEvents.length > 0 && (
-          <div className="mt-3 space-y-2">
-            {visibleActiveEvents.map(
-              ({ event, status, totalCents, dateLabel }) => {
-                const isOngoing = status === 'ongoing';
-                return (
-                  <Link
-                    key={event.id}
-                    href={`${basePath}/gastos`}
-                    className={`flex items-center justify-between gap-3 rounded-xl border bg-surface-elevated/70 px-3 py-2.5 transition hover:bg-surface-elevated ${
-                      isOngoing
-                        ? 'border-border border-l-2 border-l-accent-bright'
-                        : 'border-border'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[11px]">
-                        <span
-                          className={
-                            isOngoing
-                              ? 'font-semibold text-accent-bright'
-                              : 'font-medium text-text-muted'
-                          }
-                        >
-                          {isOngoing ? 'En curso' : 'Próximo'}
-                        </span>
-                        {dateLabel && (
-                          <span className="tabular-nums text-text-muted">
-                            · {dateLabel}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 truncate text-xs font-semibold text-text">
-                        {event.title}
-                      </p>
-                    </div>
-
-                    <span
-                      className={`shrink-0 text-xs tabular-nums ${
-                        totalCents > 0
-                          ? 'font-semibold text-text'
-                          : 'font-medium text-text-muted'
-                      }`}
-                    >
-                      {totalCents > 0
-                        ? formatMoney(totalCents, group.currency)
-                        : 'Sin gastos'}
-                    </span>
-                  </Link>
-                );
-              }
-            )}
-
-            {extraActiveEventsCount > 0 && (
-              <Link
-                href={`${basePath}/gastos`}
-                className="block pt-0.5 text-right text-[11px] font-medium text-text-muted transition hover:text-text"
-              >
-                Ver {extraActiveEventsCount} más
-              </Link>
-            )}
-          </div>
-        )}
-
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Link
             href={`${basePath}/gastos`}
@@ -208,6 +382,7 @@ export default function GroupHomePage() {
         </div>
       </section>
 
+      {/* 3. Cards compactas de Sorteos y Amigo Invisible */}
       <section className="rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -292,6 +467,13 @@ export default function GroupHomePage() {
       {activeMembers.length <= 3 && (
         <InviteCard group={group} onError={setError} />
       )}
+
+      <EventFormModal
+        open={createEventOpen}
+        groupId={group.id}
+        onSaved={handleEventSaved}
+        onClose={() => setCreateEventOpen(false)}
+      />
     </div>
   );
 }

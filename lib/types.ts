@@ -110,6 +110,7 @@ export type DrawPersonSnapshot = {
 export type Draw = {
   id: string;
   group_id: string;
+  event_id: string | null;
   draw_type: DrawType;
   title: string;
   participants: DrawPersonSnapshot[];

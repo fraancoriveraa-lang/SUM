@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import {
   useCallback,
   useEffect,
@@ -10,9 +11,18 @@ import {
   type FormEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { formatTimestampDateTime } from '../../lib/money';
+import {
+  formatEventDateRange,
+  formatTimestampDateTime,
+  sortEventsByPriority,
+} from '../../lib/money';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
-import type { Draw, DrawPersonSnapshot, DrawType } from '../../lib/types';
+import type {
+  Draw,
+  DrawPersonSnapshot,
+  DrawType,
+  GroupEvent,
+} from '../../lib/types';
 import { copyText, getErrorMessage } from '../../lib/utils';
 import { useGroupContext } from '../group/GroupContext';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -37,18 +47,33 @@ const SPARKS = [
   { dx: '18px', dy: '-38px', delay: '80ms', colorClass: 'bg-accent-bright' },
 ] as const;
 
-export function DrawsModule() {
+export function DrawsModule({
+  initialEventId = null,
+}: {
+  initialEventId?: string | null;
+} = {}) {
   const {
     group,
     members,
     activeMembers,
     isAdmin,
+    events,
+    eventsUnavailable,
     draws,
     drawsUnavailable,
     onDrawCreated,
     onDrawDeleted,
     setError,
   } = useGroupContext();
+
+  const orderedEvents = useMemo(() => sortEventsByPriority(events), [events]);
+  const eventById = useMemo(() => {
+    const map = new Map<string, GroupEvent>();
+    for (const ev of events) {
+      map.set(ev.id, ev);
+    }
+    return map;
+  }, [events]);
 
   const memberById = useMemo(() => {
     const map = new Map<string, (typeof members)[number]>();
@@ -79,6 +104,14 @@ export function DrawsModule() {
 
   const [drawMode, setDrawMode] = useState<DrawType>('members');
   const [title, setTitle] = useState('');
+  const [selectedEventId, setSelectedEventId] = useState<string>(() =>
+    initialEventId && events.some((ev) => ev.id === initialEventId)
+      ? initialEventId
+      : ''
+  );
+  const syncedInitialEventRef = useRef(
+    Boolean(initialEventId && events.some((ev) => ev.id === initialEventId))
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     orderedActiveMembers.map((m) => m.id)
   );
@@ -108,6 +141,17 @@ export function DrawsModule() {
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (
+      !syncedInitialEventRef.current &&
+      initialEventId &&
+      events.some((ev) => ev.id === initialEventId)
+    ) {
+      syncedInitialEventRef.current = true;
+      setSelectedEventId(initialEventId);
+    }
+  }, [initialEventId, events]);
 
   useEffect(() => {
     if (!showGuestInput) return;
@@ -405,18 +449,23 @@ export function DrawsModule() {
       let created: Draw;
 
       if (drawMode === 'items') {
+        const payload: Record<string, unknown> = {
+          p_group_id: group.id,
+          p_title: trimmedTitle,
+          p_options: optionItems,
+          p_winner_count: clampedWinnerCount,
+        };
+        if (selectedEventId) {
+          payload.p_event_id = selectedEventId;
+        }
         const { data, error: rpcError } = await supabase.rpc(
           'create_items_draw',
-          {
-            p_group_id: group.id,
-            p_title: trimmedTitle,
-            p_options: optionItems,
-            p_winner_count: clampedWinnerCount,
-          }
+          payload
         );
 
         if (rpcError) throw rpcError;
-        created = data as Draw;
+        const rawCreated = data as Draw;
+        created = { ...rawCreated, event_id: rawCreated.event_id ?? null };
       } else {
         const payload: Record<string, unknown> = {
           p_group_id: group.id,
@@ -429,6 +478,9 @@ export function DrawsModule() {
         if (effectiveGuestNames.length > 0) {
           payload.p_guest_names = effectiveGuestNames;
         }
+        if (selectedEventId) {
+          payload.p_event_id = selectedEventId;
+        }
 
         const { data, error: rpcError } = await supabase.rpc(
           'create_member_draw',
@@ -436,7 +488,8 @@ export function DrawsModule() {
         );
 
         if (rpcError) throw rpcError;
-        created = data as Draw;
+        const rawCreated = data as Draw;
+        created = { ...rawCreated, event_id: rawCreated.event_id ?? null };
       }
 
       const mode: 'roulette' | 'fast' =
@@ -797,6 +850,37 @@ export function DrawsModule() {
               className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
             />
           </div>
+
+          {!eventsUnavailable && orderedEvents.length > 0 && (
+            <div>
+              <label
+                htmlFor="draw-event"
+                className="mb-1 block text-xs text-text-muted"
+              >
+                Evento (opcional)
+              </label>
+              <select
+                id="draw-event"
+                value={selectedEventId}
+                onChange={(e) => setSelectedEventId(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent-bright focus:outline-none"
+              >
+                <option value="">Ninguno</option>
+                {orderedEvents.map((ev) => {
+                  const range = formatEventDateRange(
+                    ev.event_date,
+                    ev.end_date
+                  );
+                  return (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title}
+                      {range ? ` (${range})` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
 
           {drawMode === 'members' ? (
             <>
@@ -1163,6 +1247,9 @@ export function DrawsModule() {
           <ul className="space-y-3">
             {visibleHistoryDraws.map((draw) => {
               const isItems = draw.draw_type === 'items';
+              const linkedEvent = draw.event_id
+                ? (eventById.get(draw.event_id) ?? null)
+                : null;
 
               return (
                 <li
@@ -1179,6 +1266,14 @@ export function DrawsModule() {
                           <span className="rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
                             Opciones
                           </span>
+                        )}
+                        {linkedEvent && (
+                          <Link
+                            href={`/g/${group.id}/eventos/${linkedEvent.id}`}
+                            className="rounded-md border border-border bg-bg/70 px-1.5 py-0.5 text-[10px] font-medium text-text-muted transition hover:border-text-muted/50 hover:text-text"
+                          >
+                            {linkedEvent.title}
+                          </Link>
                         )}
                       </div>
                       <p className="mt-0.5 text-[11px] tabular-nums text-text-muted">

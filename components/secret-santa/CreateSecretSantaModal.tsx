@@ -21,6 +21,7 @@ type CreateSecretSantaModalProps = {
   groupId: string;
   activeMembers: Member[];
   events: GroupEvent[];
+  defaultEventId?: string | null;
   latestGame: SecretSanta | null;
   onCreated: (game: SecretSanta) => void;
   onClose: () => void;
@@ -50,6 +51,7 @@ export function CreateSecretSantaModal({
   groupId,
   activeMembers,
   events,
+  defaultEventId = null,
   latestGame,
   onCreated,
   onClose,
@@ -99,9 +101,13 @@ export function CreateSecretSantaModal({
   useEffect(() => {
     if (!open) return;
     const allIds = orderedMembers.map((m) => m.id);
+    const validDefaultEventId =
+      defaultEventId && orderedEvents.some((ev) => ev.id === defaultEventId)
+        ? defaultEventId
+        : '';
     setTitle('');
     setBudgetLabel('');
-    setEventId('');
+    setEventId(validDefaultEventId);
     setSelectedIds(allIds);
     setExcludePrevious(Boolean(latestGame));
     setShowExclusions(false);
@@ -115,7 +121,7 @@ export function CreateSecretSantaModal({
       titleInputRef.current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(raf);
-  }, [open, orderedMembers, latestGame]);
+  }, [open, orderedMembers, orderedEvents, defaultEventId, latestGame]);
 
   useEffect(() => {
     if (!open) return;

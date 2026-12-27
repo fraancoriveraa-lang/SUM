@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatEventDateRange,
   formatTimestampDate,
@@ -238,8 +239,14 @@ function SecretSantaGameCard({
         {linkedEvent && (
           <>
             {' · '}
-            {linkedEvent.title}
-            {eventDateLabel ? ` (${eventDateLabel})` : ''}
+            <Link
+              href={`/g/${groupId}/eventos/${linkedEvent.id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="underline decoration-border underline-offset-2 transition hover:text-text"
+            >
+              {linkedEvent.title}
+              {eventDateLabel ? ` (${eventDateLabel})` : ''}
+            </Link>
           </>
         )}
         {!linkedEvent && <> · {formatTimestampDate(game.created_at)}</>}
@@ -467,7 +474,13 @@ function SecretSantaGameCard({
   );
 }
 
-export function SecretSantaModule() {
+export function SecretSantaModule({
+  initialEventId = null,
+  initialOpenCreate = false,
+}: {
+  initialEventId?: string | null;
+  initialOpenCreate?: boolean;
+} = {}) {
   const {
     group,
     members,
@@ -484,9 +497,27 @@ export function SecretSantaModule() {
     setError,
   } = useGroupContext();
 
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createModalOpen, setCreateModalOpen] = useState(
+    () => initialOpenCreate && !secretSantasUnavailable
+  );
+  const [modalDefaultEventId, setModalDefaultEventId] = useState<string | null>(
+    () => (initialOpenCreate ? initialEventId : null)
+  );
+  const autoOpenedCreateRef = useRef(initialOpenCreate);
   const [gameToDelete, setGameToDelete] = useState<SecretSanta | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (
+      initialOpenCreate &&
+      !secretSantasUnavailable &&
+      !autoOpenedCreateRef.current
+    ) {
+      autoOpenedCreateRef.current = true;
+      setModalDefaultEventId(initialEventId);
+      setCreateModalOpen(true);
+    }
+  }, [initialOpenCreate, initialEventId, secretSantasUnavailable]);
 
   const memberById = useMemo(() => {
     const map = new Map<string, Member>();
@@ -518,7 +549,25 @@ export function SecretSantaModule() {
   }, [secretSantaHints]);
 
   const latestGame = secretSantas[0] ?? null;
-  const previousGames = secretSantas.slice(1);
+
+  const { featuredGame, otherGames } = useMemo(() => {
+    if (secretSantas.length === 0) {
+      return { featuredGame: null as SecretSanta | null, otherGames: [] as SecretSanta[] };
+    }
+    if (initialEventId && !initialOpenCreate) {
+      const matched = secretSantas.find((g) => g.event_id === initialEventId);
+      if (matched) {
+        return {
+          featuredGame: matched,
+          otherGames: secretSantas.filter((g) => g.id !== matched.id),
+        };
+      }
+    }
+    return {
+      featuredGame: secretSantas[0],
+      otherGames: secretSantas.slice(1),
+    };
+  }, [secretSantas, initialEventId, initialOpenCreate]);
 
   async function handleConfirmDelete() {
     if (!supabase || !gameToDelete) return;
@@ -569,6 +618,7 @@ export function SecretSantaModule() {
           disabled={secretSantasUnavailable}
           onClick={() => {
             setError(null);
+            setModalDefaultEventId(null);
             setCreateModalOpen(true);
           }}
           className="rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
@@ -577,26 +627,26 @@ export function SecretSantaModule() {
         </button>
       </div>
 
-      {latestGame === null ? (
+      {featuredGame === null ? (
         <section className="rounded-2xl border border-dashed border-border px-4 py-8 text-center">
           <p className="text-sm text-text-muted">Sin juegos todavía.</p>
         </section>
       ) : (
         <div className="space-y-5">
           <SecretSantaGameCard
-            key={latestGame.id}
-            game={latestGame}
+            key={featuredGame.id}
+            game={featuredGame}
             groupId={group.id}
             groupName={group.name}
             isAdmin={isAdmin}
             mySeatId={mySeat?.id ?? null}
             memberById={memberById}
             linkedEvent={
-              latestGame.event_id
-                ? (eventById.get(latestGame.event_id) ?? null)
+              featuredGame.event_id
+                ? (eventById.get(featuredGame.event_id) ?? null)
                 : null
             }
-            hintsByMemberId={hintsByGameId.get(latestGame.id) ?? new Map()}
+            hintsByMemberId={hintsByGameId.get(featuredGame.id) ?? new Map()}
             featured
             onHintSaved={onSecretSantaHintSaved}
             onRequestDelete={(game) => {
@@ -605,19 +655,19 @@ export function SecretSantaModule() {
             }}
           />
 
-          {previousGames.length > 0 && (
+          {otherGames.length > 0 && (
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-xs font-bold tracking-wide text-text-muted uppercase">
                   Anteriores
                 </h2>
                 <span className="text-xs tabular-nums text-text-muted">
-                  {previousGames.length}
+                  {otherGames.length}
                 </span>
               </div>
 
               <div className="space-y-2.5">
-                {previousGames.map((game) => (
+                {otherGames.map((game) => (
                   <SecretSantaGameCard
                     key={game.id}
                     game={game}
@@ -651,12 +701,17 @@ export function SecretSantaModule() {
         groupId={group.id}
         activeMembers={activeMembers}
         events={events}
+        defaultEventId={modalDefaultEventId}
         latestGame={latestGame}
         onCreated={(created) => {
           setCreateModalOpen(false);
+          setModalDefaultEventId(null);
           onSecretSantaCreated(created);
         }}
-        onClose={() => setCreateModalOpen(false)}
+        onClose={() => {
+          setCreateModalOpen(false);
+          setModalDefaultEventId(null);
+        }}
       />
 
       <ConfirmDialog

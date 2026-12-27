@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatExpressionForDisplay,
@@ -702,31 +703,41 @@ export function ExpensesTab({
                         </>
                       )}
 
-                      <div className="mt-3 flex items-center justify-end gap-3 border-t border-border/70 pt-2.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onError(null);
-                            setEditingEvent(ev);
-                            setEventModalOpen(true);
-                          }}
-                          className="text-xs font-medium text-text-muted transition hover:text-text"
+                      <div className="mt-3 flex items-center justify-between gap-3 border-t border-border/70 pt-2.5">
+                        <Link
+                          href={`/g/${groupId}/eventos/${ev.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-xs font-medium text-accent-bright transition hover:brightness-110"
                         >
-                          Editar evento
-                        </button>
+                          Ver evento →
+                        </Link>
 
-                        {canDeleteEvent(ev) && (
+                        <div className="flex items-center gap-3">
                           <button
                             type="button"
                             onClick={() => {
                               onError(null);
-                              setEventToDelete(ev);
+                              setEditingEvent(ev);
+                              setEventModalOpen(true);
                             }}
                             className="text-xs font-medium text-text-muted transition hover:text-text"
                           >
-                            Eliminar
+                            Editar evento
                           </button>
-                        )}
+
+                          {canDeleteEvent(ev) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onError(null);
+                                setEventToDelete(ev);
+                              }}
+                              className="text-xs font-medium text-text-muted transition hover:text-text"
+                            >
+                              Eliminar
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -810,31 +821,41 @@ export function ExpensesTab({
                       </>
                     )}
 
-                    <div className="mt-3 flex items-center justify-end gap-3 border-t border-border/70 pt-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onError(null);
-                          setEditingEvent(ev);
-                          setEventModalOpen(true);
-                        }}
-                        className="text-xs font-medium text-text-muted transition hover:text-text"
+                    <div className="mt-3 flex items-center justify-between gap-3 border-t border-border/70 pt-2.5">
+                      <Link
+                        href={`/g/${groupId}/eventos/${ev.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-xs font-medium text-accent-bright transition hover:brightness-110"
                       >
-                        Editar evento
-                      </button>
+                        Ver evento →
+                      </Link>
 
-                      {canDeleteEvent(ev) && (
+                      <div className="flex items-center gap-3">
                         <button
                           type="button"
                           onClick={() => {
                             onError(null);
-                            setEventToDelete(ev);
+                            setEditingEvent(ev);
+                            setEventModalOpen(true);
                           }}
                           className="text-xs font-medium text-text-muted transition hover:text-text"
                         >
-                          Eliminar
+                          Editar evento
                         </button>
-                      )}
+
+                        {canDeleteEvent(ev) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onError(null);
+                              setEventToDelete(ev);
+                            }}
+                            className="text-xs font-medium text-text-muted transition hover:text-text"
+                          >
+                            Eliminar
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}

@@ -237,7 +237,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
         supabase
           .from('draws')
           .select(
-            'id, group_id, draw_type, title, participants, winners, winner_count, excluded_previous_draw_id, created_by_user_id, created_by_name, created_at'
+            'id, group_id, event_id, draw_type, title, participants, winners, winner_count, excluded_previous_draw_id, created_by_user_id, created_by_name, created_at'
           )
           .eq('group_id', id)
           .order('created_at', { ascending: false }),
@@ -327,7 +327,30 @@ export function GroupShell({ children }: { children: ReactNode }) {
     setEventsUnavailable(isEventsMissing);
 
     if (drawsRes.error) {
-      if (isMissingSchemaError(drawsRes.error, 'draws')) {
+      if (isMissingSchemaError(drawsRes.error, 'event_id')) {
+        const fallbackDrawsRes = await supabase
+          .from('draws')
+          .select(
+            'id, group_id, draw_type, title, participants, winners, winner_count, excluded_previous_draw_id, created_by_user_id, created_by_name, created_at'
+          )
+          .eq('group_id', id)
+          .order('created_at', { ascending: false });
+        if (fallbackDrawsRes.error) {
+          if (isMissingSchemaError(fallbackDrawsRes.error, 'draws')) {
+            setDrawsUnavailable(true);
+            setDraws([]);
+          } else {
+            throw fallbackDrawsRes.error;
+          }
+        } else {
+          setDrawsUnavailable(false);
+          setDraws(
+            ((fallbackDrawsRes.data ?? []) as Omit<Draw, 'event_id'>[]).map(
+              (d) => ({ ...d, event_id: null })
+            )
+          );
+        }
+      } else if (isMissingSchemaError(drawsRes.error, 'draws')) {
         setDrawsUnavailable(true);
         setDraws([]);
       } else {
@@ -335,7 +358,12 @@ export function GroupShell({ children }: { children: ReactNode }) {
       }
     } else {
       setDrawsUnavailable(false);
-      setDraws((drawsRes.data ?? []) as Draw[]);
+      setDraws(
+        ((drawsRes.data ?? []) as Draw[]).map((d) => ({
+          ...d,
+          event_id: d.event_id ?? null,
+        }))
+      );
     }
 
     if (secretSantasRes.error) {
@@ -500,8 +528,15 @@ export function GroupShell({ children }: { children: ReactNode }) {
   }, []);
 
   const handleDrawCreated = useCallback((created: Draw) => {
+    const normalized: Draw = {
+      ...created,
+      event_id: created.event_id ?? null,
+    };
     setDrawsUnavailable(false);
-    setDraws((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+    setDraws((prev) => [
+      normalized,
+      ...prev.filter((d) => d.id !== normalized.id),
+    ]);
   }, []);
 
   const handleDrawDeleted = useCallback((drawId: string) => {
@@ -549,7 +584,10 @@ export function GroupShell({ children }: { children: ReactNode }) {
   }, [router]);
 
   const basePath = `/g/${groupId}`;
-  const isHomeActive = pathname === basePath || pathname === `${basePath}/`;
+  const isHomeActive =
+    pathname === basePath ||
+    pathname === `${basePath}/` ||
+    pathname.startsWith(`${basePath}/eventos`);
   const isGroupActive = pathname.startsWith(`${basePath}/grupo`);
   const isActivitiesActive =
     pathname.startsWith(`${basePath}/actividades`) ||

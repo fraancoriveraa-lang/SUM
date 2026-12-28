@@ -120,28 +120,44 @@ export function EditScheduleModal({
     [entrantById, memberById]
   );
 
-  // Avisos sutiles no bloqueantes: doble partido en una fecha o rival repetido
+  // Avisos sutiles no bloqueantes: duplicado en la misma fecha (incluyendo Fecha libre) o rival repetido
   const scheduleWarnings = useMemo(() => {
     const warnings: string[] = [];
     const maxLegs = tournament.format_settings?.legs === 2 ? 2 : 1;
 
-    // 1. Mismo participante 2+ veces en la misma fecha
+    // 1. Mismo participante 2+ veces en la misma fecha (partidos y/o fecha libre)
     for (const r of roundNumbers) {
-      const rMatches = (matchesByRound.get(r) ?? []).filter(
-        (m) => !m.is_bye && m.status !== 'bye'
-      );
-      const counts = new Map<string, number>();
+      const rMatches = matchesByRound.get(r) ?? [];
+      const counts = new Map<string, { played: number; byes: number }>();
       for (const m of rMatches) {
-        if (m.entrant_a_id) {
-          counts.set(m.entrant_a_id, (counts.get(m.entrant_a_id) ?? 0) + 1);
-        }
-        if (m.entrant_b_id) {
-          counts.set(m.entrant_b_id, (counts.get(m.entrant_b_id) ?? 0) + 1);
+        const isByeRow = m.is_bye || m.status === 'bye';
+        if (isByeRow) {
+          const freeId = m.entrant_a_id ?? m.entrant_b_id;
+          if (freeId) {
+            const cur = counts.get(freeId) ?? { played: 0, byes: 0 };
+            cur.byes += 1;
+            counts.set(freeId, cur);
+          }
+        } else {
+          if (m.entrant_a_id) {
+            const cur = counts.get(m.entrant_a_id) ?? { played: 0, byes: 0 };
+            cur.played += 1;
+            counts.set(m.entrant_a_id, cur);
+          }
+          if (m.entrant_b_id) {
+            const cur = counts.get(m.entrant_b_id) ?? { played: 0, byes: 0 };
+            cur.played += 1;
+            counts.set(m.entrant_b_id, cur);
+          }
         }
       }
-      for (const [eid, cnt] of counts.entries()) {
-        if (cnt >= 2) {
-          warnings.push(`${getName(eid)} juega ${cnt} veces en F${r}.`);
+      for (const [eid, stat] of counts.entries()) {
+        if (stat.played >= 1 && stat.byes >= 1) {
+          warnings.push(`${getName(eid)} tiene partido y fecha libre en F${r}.`);
+        } else if (stat.byes >= 2) {
+          warnings.push(`${getName(eid)} tiene ${stat.byes} fechas libres en F${r}.`);
+        } else if (stat.played >= 2) {
+          warnings.push(`${getName(eid)} juega ${stat.played} veces en F${r}.`);
         }
       }
     }
@@ -186,9 +202,9 @@ export function EditScheduleModal({
     if (!open) return;
     const initA = roundNumbers[0] ?? 1;
     const initB = roundNumbers[1] ?? initA;
-    const firstPlayable = playableMatches[0] ?? null;
-    const initMoveId = firstPlayable?.id ?? '';
-    const initMoveRound = firstPlayable?.round ?? initA;
+    const firstMovable = scopeMatches[0] ?? null;
+    const initMoveId = firstMovable?.id ?? '';
+    const initMoveRound = firstMovable?.round ?? initA;
 
     setTab('dates');
     setRoundA(initA);
@@ -209,8 +225,8 @@ export function EditScheduleModal({
   }, [open, bracketSide, groupIndex]);
 
   const selectedMoveMatch = useMemo(
-    () => playableMatches.find((m) => m.id === moveMatchId) ?? null,
-    [playableMatches, moveMatchId]
+    () => scopeMatches.find((m) => m.id === moveMatchId) ?? null,
+    [scopeMatches, moveMatchId]
   );
 
   const isDirty = useMemo(() => {
@@ -278,14 +294,15 @@ export function EditScheduleModal({
   const targetRoundChoices =
     maxRound < 40 ? [...roundNumbers, maxRound + 1] : roundNumbers;
 
-  const pendingSwappableCount = playableMatches.filter(
-    (m) =>
-      m.status === 'pending' &&
-      !m.is_bye &&
-      m.games.length === 0 &&
-      Boolean(m.entrant_a_id) &&
-      Boolean(m.entrant_b_id)
-  ).length;
+  const swappableSlotsCount = scopeMatches.reduce((acc, m) => {
+    if (m.games.length > 0) return acc;
+    if (m.is_bye || m.status === 'bye') {
+      const hasSlot = Boolean(m.entrant_a_id ?? m.entrant_b_id);
+      return acc + (hasSlot ? 1 : 0);
+    }
+    if (m.status !== 'pending') return acc;
+    return acc + (m.entrant_a_id ? 1 : 0) + (m.entrant_b_id ? 1 : 0);
+  }, 0);
 
   async function handleSwapRounds() {
     if (!supabase || busy) return;
@@ -344,7 +361,11 @@ export function EditScheduleModal({
 
       if (rpcError) throw rpcError;
 
-      setNotice(`Partido movido a F${moveTargetRound}.`);
+      const movedLabel =
+        selectedMoveMatch.is_bye || selectedMoveMatch.status === 'bye'
+          ? `Fecha libre movida a F${moveTargetRound}.`
+          : `Partido movido a F${moveTargetRound}.`;
+      setNotice(movedLabel);
       setInitialDefaults((prev) =>
         prev
           ? {
@@ -590,35 +611,44 @@ export function EditScheduleModal({
               </div>
             )}
 
-            {/* Bloque 2: Mover partido suelto a otra fecha */}
-            {playableMatches.length > 0 && (
+            {/* Bloque 2: Mover partido o fecha libre a otra fecha */}
+            {scopeMatches.length > 0 && (
               <div className="space-y-2.5 rounded-xl border border-border bg-bg/60 p-3.5">
                 <p className="text-xs font-semibold text-text">
-                  Mover partido a otra fecha
+                  Mover a otra fecha
                 </p>
 
                 <div className="space-y-2">
                   <select
-                    aria-label="Partido a mover"
+                    aria-label="Partido o fecha libre a mover"
                     value={moveMatchId}
                     onChange={(e) => {
                       setError(null);
                       const nextId = e.target.value;
                       setMoveMatchId(nextId);
-                      const found = playableMatches.find(
-                        (m) => m.id === nextId
-                      );
+                      const found = scopeMatches.find((m) => m.id === nextId);
                       if (found) setMoveTargetRound(found.round);
                     }}
                     className="w-full rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-xs text-text focus:border-accent-bright focus:outline-none"
                   >
-                    {playableMatches.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        F{m.round} · {getName(m.entrant_a_id)} vs{' '}
-                        {getName(m.entrant_b_id)}
-                        {m.status === 'completed' ? ' (jugado)' : ''}
-                      </option>
-                    ))}
+                    {scopeMatches.map((m) => {
+                      const isByeRow = m.is_bye || m.status === 'bye';
+                      if (isByeRow) {
+                        const freeId = m.entrant_a_id ?? m.entrant_b_id;
+                        return (
+                          <option key={m.id} value={m.id}>
+                            F{m.round} · Fecha libre: {getName(freeId)}
+                          </option>
+                        );
+                      }
+                      return (
+                        <option key={m.id} value={m.id}>
+                          F{m.round} · {getName(m.entrant_a_id)} vs{' '}
+                          {getName(m.entrant_b_id)}
+                          {m.status === 'completed' ? ' (jugado)' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
 
                   <div className="flex items-center gap-2">
@@ -664,13 +694,13 @@ export function EditScheduleModal({
               {busy
                 ? 'Intercambiando...'
                 : selectedSlot
-                  ? 'Tocá otro lugar pendiente (de esta u otra fecha) para intercambiar.'
-                  : 'Tocá un lugar pendiente y después otro para intercambiarlos entre fechas.'}
+                  ? 'Tocá otro lugar pendiente o fecha libre para intercambiar.'
+                  : 'Tocá un lugar pendiente o fecha libre y después otro para intercambiarlos.'}
             </p>
 
-            {pendingSwappableCount === 0 ? (
+            {swappableSlotsCount < 2 ? (
               <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-text-muted">
-                No quedan cruces pendientes para intercambiar.
+                No quedan lugares pendientes para intercambiar.
               </p>
             ) : (
               <div className="space-y-3">
@@ -686,19 +716,61 @@ export function EditScheduleModal({
                       <div className="space-y-1.5">
                         {rMatches.map((m) => {
                           if (m.is_bye || m.status === 'bye') {
-                            const freeId = m.entrant_a_id ?? m.entrant_b_id;
+                            const byeSlot: 'a' | 'b' | null = m.entrant_a_id
+                              ? 'a'
+                              : m.entrant_b_id
+                                ? 'b'
+                                : null;
+                            const freeId =
+                              byeSlot === 'a'
+                                ? m.entrant_a_id
+                                : byeSlot === 'b'
+                                  ? m.entrant_b_id
+                                  : null;
+
+                            if (!byeSlot || !freeId || m.games.length > 0) {
+                              return (
+                                <div
+                                  key={m.id}
+                                  className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-bg/40 px-3 py-2 text-xs text-text-muted opacity-70"
+                                >
+                                  <span className="truncate">
+                                    Fecha libre: {getName(freeId)}
+                                  </span>
+                                </div>
+                              );
+                            }
+
+                            const selectedBye =
+                              selectedSlot?.matchId === m.id &&
+                              selectedSlot.slot === byeSlot;
+
                             return (
-                              <div
+                              <button
                                 key={m.id}
-                                className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-bg/40 px-3 py-2 text-xs text-text-muted opacity-70"
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleTapPendingSlot(m.id, byeSlot, freeId)
+                                }
+                                className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition disabled:opacity-50 ${
+                                  selectedBye
+                                    ? 'border-accent-bright bg-accent/15 text-text'
+                                    : 'border-border bg-bg/60 text-text hover:border-text-muted/60'
+                                }`}
                               >
                                 <span className="truncate">
-                                  {getName(freeId)}
+                                  <span className="text-text-muted">
+                                    Fecha libre:{' '}
+                                  </span>
+                                  <span className="font-medium">
+                                    {getName(freeId)}
+                                  </span>
                                 </span>
-                                <span className="shrink-0 text-[10px]">
-                                  Fecha libre
+                                <span className="shrink-0 text-[10px] text-text-muted">
+                                  Intercambiar
                                 </span>
-                              </div>
+                              </button>
                             );
                           }
 

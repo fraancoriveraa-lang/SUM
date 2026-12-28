@@ -1777,6 +1777,7 @@ export function TournamentDetailView({
           completing={completingWithChamp}
           onSelectMatch={openReportModal}
           onCompleteWithChampion={handleCompleteWithChampion}
+          onReload={reload}
         />
       ) : tournament.mode === 'swiss' ? (
         <SwissTournamentSection

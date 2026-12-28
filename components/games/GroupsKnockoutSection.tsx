@@ -28,6 +28,7 @@ import type {
 } from '../../lib/types';
 import { getErrorMessage } from '../../lib/utils';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { EditScheduleModal } from './EditScheduleModal';
 
 type GroupsViewTab = 'groups' | 'matches' | 'playoffs';
 
@@ -110,6 +111,9 @@ export function GroupsKnockoutSection({
   // Confirmar cancelar playoffs
   const [undoPlayoffsOpen, setUndoPlayoffsOpen] = useState(false);
   const [undoingPlayoffs, setUndoingPlayoffs] = useState(false);
+
+  // Modal: Editar fechas en fase de grupos
+  const [editScheduleOpen, setEditScheduleOpen] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -728,35 +732,53 @@ export function GroupsKnockoutSection({
             </div>
           )}
 
-          {activeGroupRoundNumbers.length > 1 && (
-            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
-              {activeGroupRoundNumbers.map((r) => {
-                const rList = activeGroupRoundsMap.get(r) ?? [];
-                const rDone = rList
-                  .filter((m) => !m.is_bye)
-                  .every((m) => m.status === 'completed');
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() =>
-                      setSelectedRoundByGroup((prev) => ({
-                        ...prev,
-                        [safeGroupIdx]: r,
-                      }))
-                    }
-                    className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium tabular-nums transition ${
-                      activeRound === r
-                        ? 'border-border bg-surface-elevated text-text'
-                        : rDone
-                          ? 'border-border/50 bg-transparent text-text-muted/70 hover:text-text'
-                          : 'border-border/60 bg-transparent text-text-muted hover:text-text'
-                    }`}
-                  >
-                    F{r}
-                  </button>
-                );
-              })}
+          {(activeGroupRoundNumbers.length > 1 || canEditGroupsStage) && (
+            <div className="flex items-center justify-between gap-2">
+              {activeGroupRoundNumbers.length > 1 ? (
+                <div className="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1">
+                  {activeGroupRoundNumbers.map((r) => {
+                    const rList = activeGroupRoundsMap.get(r) ?? [];
+                    const rDone =
+                      rList.length > 0 &&
+                      rList
+                        .filter((m) => !m.is_bye)
+                        .every((m) => m.status === 'completed');
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() =>
+                          setSelectedRoundByGroup((prev) => ({
+                            ...prev,
+                            [safeGroupIdx]: r,
+                          }))
+                        }
+                        className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium tabular-nums transition ${
+                          activeRound === r
+                            ? 'border-border bg-surface-elevated text-text'
+                            : rDone
+                              ? 'border-border/50 bg-transparent text-text-muted/70 hover:text-text'
+                              : 'border-border/60 bg-transparent text-text-muted hover:text-text'
+                        }`}
+                      >
+                        F{r}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span className="text-xs text-text-muted">F{activeRound}</span>
+              )}
+
+              {canEditGroupsStage && (
+                <button
+                  type="button"
+                  onClick={() => setEditScheduleOpen(true)}
+                  className="shrink-0 text-xs font-medium text-text-muted transition hover:text-text"
+                >
+                  Editar fechas
+                </button>
+              )}
             </div>
           )}
 
@@ -1322,6 +1344,20 @@ export function GroupsKnockoutSection({
           </div>,
           document.body
         )}
+
+      {canEditGroupsStage && (
+        <EditScheduleModal
+          open={editScheduleOpen}
+          tournament={tournament}
+          matches={matches}
+          bracketSide="group"
+          groupIndex={safeGroupIdx}
+          memberById={memberById}
+          entrantById={entrantById}
+          onSaved={onReload}
+          onClose={() => setEditScheduleOpen(false)}
+        />
+      )}
 
       <ConfirmDialog
         open={undoPlayoffsOpen}

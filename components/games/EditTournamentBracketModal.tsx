@@ -12,6 +12,8 @@ import { createPortal } from 'react-dom';
 import {
   calculateBracketSize,
   formatEntrantName,
+  getLosersRoundLabel,
+  getRoundLabel,
   getTournamentDefaultBestOf,
   normalizeGameKey,
 } from '../../lib/games';
@@ -62,6 +64,20 @@ type SelectedPendingSlot = {
   matchId: string;
   slot: 'a' | 'b';
   entrantId: string;
+};
+
+type EditableSwapRound = {
+  key: string;
+  side: TournamentMatch['bracket_side'];
+  round: number;
+  label: string;
+  matches: TournamentMatch[];
+  swappableSlotsCount: number;
+};
+
+type RoundShuffleDraft = {
+  roundKey: string;
+  pairs: { matchId: string; a: string; b: string }[];
 };
 
 function shuffleArray<T>(items: T[]): T[] {
@@ -276,6 +292,114 @@ export function EditTournamentBracketModal({
       .sort((a, b) => a.match_index - b.match_index);
   }, [matches, isSwissR1]);
 
+  // Rondas con cruces pendientes no-bye para intercambio en Caso B (cualquier ronda estilo Champions)
+  const editableSwapRounds = useMemo<EditableSwapRound[]>(() => {
+    if (isSwissR1) {
+      const swappableSlotsCount = liveRound1Matches.reduce((acc, m) => {
+        if (m.status !== 'pending' || m.is_bye || m.games.length > 0) {
+          return acc;
+        }
+        return (
+          acc + (m.entrant_a_id ? 1 : 0) + (m.entrant_b_id ? 1 : 0)
+        );
+      }, 0);
+      return liveRound1Matches.length > 0
+        ? [
+            {
+              key: 'swiss:1',
+              side: 'swiss',
+              round: 1,
+              label: 'Ronda 1',
+              matches: liveRound1Matches,
+              swappableSlotsCount,
+            },
+          ]
+        : [];
+    }
+
+    if (!isBracketMode && !isAnyPlayoffs) return [];
+
+    const totalWinnersRounds = tournament.total_rounds ?? 1;
+    const isDouble = tournament.bracket_style === 'double';
+    const totalLosersRounds = isDouble
+      ? Math.max(0, 2 * (totalWinnersRounds - 1))
+      : 0;
+    const list: EditableSwapRound[] = [];
+
+    for (let r = 1; r <= totalWinnersRounds; r++) {
+      const rMatches = matches
+        .filter((m) => m.bracket_side === 'winners' && m.round === r)
+        .sort((a, b) => a.match_index - b.match_index);
+      const hasPending = rMatches.some(
+        (m) =>
+          m.status === 'pending' &&
+          !m.is_bye &&
+          (Boolean(m.entrant_a_id) || Boolean(m.entrant_b_id))
+      );
+      if (!hasPending) continue;
+
+      const swappableSlotsCount = rMatches.reduce((acc, m) => {
+        if (m.status !== 'pending' || m.is_bye || m.games.length > 0) {
+          return acc;
+        }
+        return acc + (m.entrant_a_id ? 1 : 0) + (m.entrant_b_id ? 1 : 0);
+      }, 0);
+
+      const label =
+        isDouble && r === totalWinnersRounds
+          ? 'Final Ganadores'
+          : getRoundLabel(r, totalWinnersRounds);
+
+      list.push({
+        key: `winners:${r}`,
+        side: 'winners',
+        round: r,
+        label,
+        matches: rMatches,
+        swappableSlotsCount,
+      });
+    }
+
+    for (let r = 1; r <= totalLosersRounds; r++) {
+      const rMatches = matches
+        .filter((m) => m.bracket_side === 'losers' && m.round === r)
+        .sort((a, b) => a.match_index - b.match_index);
+      const hasPending = rMatches.some(
+        (m) =>
+          m.status === 'pending' &&
+          !m.is_bye &&
+          (Boolean(m.entrant_a_id) || Boolean(m.entrant_b_id))
+      );
+      if (!hasPending) continue;
+
+      const swappableSlotsCount = rMatches.reduce((acc, m) => {
+        if (m.status !== 'pending' || m.is_bye || m.games.length > 0) {
+          return acc;
+        }
+        return acc + (m.entrant_a_id ? 1 : 0) + (m.entrant_b_id ? 1 : 0);
+      }, 0);
+
+      list.push({
+        key: `losers:${r}`,
+        side: 'losers',
+        round: r,
+        label: `Perdedores · ${getLosersRoundLabel(r, totalLosersRounds)}`,
+        matches: rMatches,
+        swappableSlotsCount,
+      });
+    }
+
+    return list;
+  }, [
+    isSwissR1,
+    liveRound1Matches,
+    isBracketMode,
+    isAnyPlayoffs,
+    tournament.total_rounds,
+    tournament.bracket_style,
+    matches,
+  ]);
+
   const [activeTab, setActiveTab] = useState<EditTab>('pairs');
   const [showArchived, setShowArchived] = useState(false);
 
@@ -304,10 +428,13 @@ export function EditTournamentBracketModal({
   const [initialSnapshot, setInitialSnapshot] = useState('');
   const [initialEntrantsSnapshot, setInitialEntrantsSnapshot] = useState('');
 
-  // Caso B: intercambio directo de slots pendientes en Ronda 1
+  // Caso B: intercambio directo de slots pendientes en cualquier ronda + sorteo local
+  const [selectedSwapRoundKey, setSelectedSwapRoundKey] = useState<string>('');
   const [selectedSlot, setSelectedSlot] = useState<SelectedPendingSlot | null>(
     null
   );
+  const [roundShuffleDraft, setRoundShuffleDraft] =
+    useState<RoundShuffleDraft | null>(null);
   const [swapping, setSwapping] = useState(false);
 
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
@@ -370,7 +497,13 @@ export function EditTournamentBracketModal({
     setHasThirdPlace(tournament.has_third_place);
     setGrandFinalReset(tournament.grand_final_reset);
     setDefaultBestOf(initDefaultBestOf);
+    const defaultSwapRound =
+      editableSwapRounds.find((r) => r.swappableSlotsCount >= 2) ??
+      editableSwapRounds[0] ??
+      null;
+    setSelectedSwapRoundKey(defaultSwapRound?.key ?? '');
     setSelectedSlot(null);
+    setRoundShuffleDraft(null);
     setConfirmDiscardOpen(false);
     setError(null);
 
@@ -536,6 +669,7 @@ export function EditTournamentBracketModal({
 
   const isDirty = useMemo(() => {
     if (!open || !initialSnapshot) return false;
+    if (roundShuffleDraft !== null) return true;
     if (newSoloGuest.trim().length > 0) return true;
     if (teamEntrants.some((t) => t.guestInput.trim().length > 0)) return true;
     const current = JSON.stringify({
@@ -550,6 +684,7 @@ export function EditTournamentBracketModal({
   }, [
     open,
     initialSnapshot,
+    roundShuffleDraft,
     newSoloGuest,
     teamEntrants,
     currentEntrantsSnapshot,
@@ -1045,6 +1180,28 @@ export function EditTournamentBracketModal({
     }
   }
 
+  const activeSwapRound =
+    editableSwapRounds.length === 0
+      ? null
+      : (editableSwapRounds.find((r) => r.key === selectedSwapRoundKey) ??
+        editableSwapRounds.find((r) => r.swappableSlotsCount >= 2) ??
+        editableSwapRounds[0]);
+
+  const activeSwapNonByeMatches = (activeSwapRound?.matches ?? []).filter(
+    (m) => !m.is_bye && m.status !== 'bye'
+  );
+
+  const canShuffleActiveRound =
+    Boolean(activeSwapRound) &&
+    activeSwapNonByeMatches.length >= 2 &&
+    activeSwapNonByeMatches.every(
+      (m) =>
+        m.status === 'pending' &&
+        m.games.length === 0 &&
+        Boolean(m.entrant_a_id) &&
+        Boolean(m.entrant_b_id)
+    );
+
   async function handleTapPendingSlot(
     matchId: string,
     slot: 'a' | 'b',
@@ -1052,6 +1209,7 @@ export function EditTournamentBracketModal({
   ) {
     if (!supabase || swapping) return;
     setError(null);
+    setRoundShuffleDraft(null);
 
     if (!selectedSlot) {
       setSelectedSlot({ matchId, slot, entrantId });
@@ -1068,7 +1226,7 @@ export function EditTournamentBracketModal({
       await ensureAnonymousSession();
 
       const { error: rpcError } = await supabase.rpc(
-        'swap_pending_round1_slots',
+        'swap_pending_match_slots',
         {
           p_tournament_id: tournament.id,
           p_match_1_id: selectedSlot.matchId,
@@ -1089,18 +1247,133 @@ export function EditTournamentBracketModal({
     }
   }
 
+  function handleLocalShuffleRound() {
+    if (!activeSwapRound || !canShuffleActiveRound) return;
+    setError(null);
+    setSelectedSlot(null);
+
+    const ids = activeSwapNonByeMatches.flatMap((m) => [
+      m.entrant_a_id!,
+      m.entrant_b_id!,
+    ]);
+    const currentSignature = activeSwapNonByeMatches
+      .map((m) => [m.entrant_a_id!, m.entrant_b_id!].sort().join('|'))
+      .sort()
+      .join(',');
+
+    let shuffled = shuffleArray(ids);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const candidate = shuffleArray(ids);
+      const sig = activeSwapNonByeMatches
+        .map((_, idx) =>
+          [candidate[idx * 2], candidate[idx * 2 + 1]].sort().join('|')
+        )
+        .sort()
+        .join(',');
+      shuffled = candidate;
+      if (sig !== currentSignature) break;
+    }
+
+    const nextPairs = activeSwapNonByeMatches.map((m, idx) => ({
+      matchId: m.id,
+      a: shuffled[idx * 2],
+      b: shuffled[idx * 2 + 1],
+    }));
+
+    setRoundShuffleDraft({
+      roundKey: activeSwapRound.key,
+      pairs: nextPairs,
+    });
+  }
+
+  async function handleApplyRoundShuffle() {
+    if (
+      !supabase ||
+      swapping ||
+      !activeSwapRound ||
+      !roundShuffleDraft ||
+      roundShuffleDraft.roundKey !== activeSwapRound.key
+    ) {
+      return;
+    }
+
+    const slots = activeSwapNonByeMatches.flatMap((m) => [
+      { matchId: m.id, slot: 'a' as const, entrantId: m.entrant_a_id! },
+      { matchId: m.id, slot: 'b' as const, entrantId: m.entrant_b_id! },
+    ]);
+    const targetIds = roundShuffleDraft.pairs.flatMap((p) => [p.a, p.b]);
+    if (slots.length !== targetIds.length) {
+      setRoundShuffleDraft(null);
+      return;
+    }
+
+    const currentIds = slots.map((s) => s.entrantId);
+    const swaps: {
+      m1: string;
+      s1: 'a' | 'b';
+      m2: string;
+      s2: 'a' | 'b';
+    }[] = [];
+
+    for (let i = 0; i < currentIds.length; i++) {
+      if (currentIds[i] === targetIds[i]) continue;
+      const j = currentIds.indexOf(targetIds[i], i + 1);
+      if (j === -1) continue;
+      swaps.push({
+        m1: slots[i].matchId,
+        s1: slots[i].slot,
+        m2: slots[j].matchId,
+        s2: slots[j].slot,
+      });
+      const tmp = currentIds[i];
+      currentIds[i] = currentIds[j];
+      currentIds[j] = tmp;
+    }
+
+    if (swaps.length === 0) {
+      setRoundShuffleDraft(null);
+      return;
+    }
+
+    try {
+      setSwapping(true);
+      setError(null);
+      await ensureAnonymousSession();
+
+      for (const sw of swaps) {
+        const { error: rpcError } = await supabase.rpc(
+          'swap_pending_match_slots',
+          {
+            p_tournament_id: tournament.id,
+            p_match_1_id: sw.m1,
+            p_slot_1: sw.s1,
+            p_match_2_id: sw.m2,
+            p_slot_2: sw.s2,
+          }
+        );
+        if (rpcError) throw rpcError;
+      }
+
+      setRoundShuffleDraft(null);
+      setSelectedSlot(null);
+      await onSaved();
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo aplicar el sorteo de la ronda.'));
+    } finally {
+      setSwapping(false);
+    }
+  }
+
   const unusedMembersForSolo = visibleMembers.filter(
     (m) => !soloEntrants.some((s) => s.kind === 'member' && s.memberId === m.id)
   );
 
-  const pendingSwappableMatchesCount = liveRound1Matches.filter(
-    (m) =>
-      m.status === 'pending' &&
-      !m.is_bye &&
-      m.games.length === 0 &&
-      Boolean(m.entrant_a_id) &&
-      Boolean(m.entrant_b_id)
-  ).length;
+  const activeDraftForRound =
+    roundShuffleDraft &&
+    activeSwapRound &&
+    roundShuffleDraft.roundKey === activeSwapRound.key
+      ? roundShuffleDraft
+      : null;
 
   const bracketSizeChanged =
     isBracketMode &&
@@ -1501,121 +1774,250 @@ export function EditTournamentBracketModal({
                   </div>
                 </>
               ) : (
-                /* Caso B: >= 1 resultado cargado -> intercambio seguro de slots pendientes en Ronda 1 */
+                /* Caso B: >= 1 resultado cargado -> intercambio seguro en cualquier ronda con cruces pendientes */
                 <div className="space-y-3">
                   <p className="rounded-xl border border-border bg-bg/60 px-3 py-2.5 text-xs text-text-muted">
                     Ya hay resultados cargados. Podés editar nombres o
-                    intercambiar cruces de Ronda 1 que todavía no se jugaron.
+                    intercambiar lugares en cruces pendientes de la misma ronda.
                   </p>
 
-                  {pendingSwappableMatchesCount > 0 && (
-                    <p className="text-[11px] text-text-muted">
-                      {swapping
-                        ? 'Intercambiando...'
-                        : selectedSlot
-                          ? 'Elegí otro lugar pendiente para intercambiar.'
-                          : 'Tocá un participante pendiente y después otro para intercambiarlos.'}
-                    </p>
-                  )}
-
-                  <div className="space-y-2">
-                    {liveRound1Matches.map((m) => {
-                      const isDirectPass = m.status === 'bye' || m.is_bye;
-                      const isCompleted = m.status === 'completed';
-
-                      if (isDirectPass) {
-                        const presentId = m.entrant_a_id ?? m.entrant_b_id;
-                        return (
-                          <div
-                            key={m.id}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-bg/40 px-3 py-2 text-xs text-text-muted opacity-70"
-                          >
-                            <span className="truncate">
-                              {getDraftLabel(presentId)}
-                            </span>
-                            <span className="shrink-0 text-[10px]">
-                              {isSwissR1
-                                ? 'Libre (+1 victoria)'
-                                : 'Pasa directo'}
-                            </span>
-                          </div>
-                        );
-                      }
-
-                      if (
-                        isCompleted ||
-                        m.games.length > 0 ||
-                        !m.entrant_a_id ||
-                        !m.entrant_b_id
-                      ) {
-                        return (
-                          <div
-                            key={m.id}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-bg/40 px-3 py-2 text-xs text-text-muted opacity-70"
-                          >
-                            <span className="truncate">
-                              {getDraftLabel(m.entrant_a_id)} vs{' '}
-                              {getDraftLabel(m.entrant_b_id)}
-                            </span>
-                            <span className="shrink-0 text-[10px]">
-                              {isCompleted ? 'Finalizado' : 'En juego'}
-                            </span>
-                          </div>
-                        );
-                      }
-
-                      const selectedA =
-                        selectedSlot?.matchId === m.id &&
-                        selectedSlot.slot === 'a';
-                      const selectedB =
-                        selectedSlot?.matchId === m.id &&
-                        selectedSlot.slot === 'b';
-
-                      return (
-                        <div
-                          key={m.id}
-                          className="flex items-center gap-1.5 rounded-xl border border-border bg-bg/60 p-2"
-                        >
-                          <button
-                            type="button"
-                            disabled={swapping}
-                            onClick={() =>
-                              handleTapPendingSlot(m.id, 'a', m.entrant_a_id!)
-                            }
-                            className={`min-w-0 flex-1 truncate rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition disabled:opacity-50 ${
-                              selectedA
-                                ? 'border-accent-bright bg-accent/15 text-text'
-                                : 'border-border bg-surface-elevated text-text hover:border-text-muted/60'
-                            }`}
-                          >
-                            {getDraftLabel(m.entrant_a_id)}
-                          </button>
-                          <span className="shrink-0 text-[10px] text-text-muted">
-                            vs
-                          </span>
-                          <button
-                            type="button"
-                            disabled={swapping}
-                            onClick={() =>
-                              handleTapPendingSlot(m.id, 'b', m.entrant_b_id!)
-                            }
-                            className={`min-w-0 flex-1 truncate rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition disabled:opacity-50 ${
-                              selectedB
-                                ? 'border-accent-bright bg-accent/15 text-text'
-                                : 'border-border bg-surface-elevated text-text hover:border-text-muted/60'
-                            }`}
-                          >
-                            {getDraftLabel(m.entrant_b_id)}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {pendingSwappableMatchesCount === 0 && (
+                  {editableSwapRounds.length === 0 || !activeSwapRound ? (
                     <p className="text-center text-xs text-text-muted">
-                      No quedan cruces pendientes para intercambiar en Ronda 1.
+                      No quedan cruces pendientes para intercambiar.
                     </p>
+                  ) : (
+                    <>
+                      {editableSwapRounds.length > 1 && (
+                        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
+                          {editableSwapRounds.map((rOpt) => {
+                            const active = rOpt.key === activeSwapRound.key;
+                            return (
+                              <button
+                                key={rOpt.key}
+                                type="button"
+                                disabled={swapping}
+                                onClick={() => {
+                                  setError(null);
+                                  setSelectedSlot(null);
+                                  setRoundShuffleDraft(null);
+                                  setSelectedSwapRoundKey(rOpt.key);
+                                }}
+                                className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition disabled:opacity-50 ${
+                                  active
+                                    ? 'border-border bg-surface-elevated text-text'
+                                    : 'border-border/60 bg-transparent text-text-muted hover:text-text'
+                                }`}
+                              >
+                                {rOpt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] text-text-muted">
+                          {activeDraftForRound
+                            ? 'Vista previa del sorteo local.'
+                            : swapping
+                              ? 'Intercambiando...'
+                              : activeSwapRound.swappableSlotsCount < 2
+                                ? 'Se necesitan al menos 2 lugares pendientes.'
+                                : selectedSlot
+                                  ? 'Elegí otro lugar pendiente de esta ronda.'
+                                  : 'Tocá un lugar pendiente y después otro para intercambiar.'}
+                        </p>
+
+                        {canShuffleActiveRound && !activeDraftForRound && (
+                          <button
+                            type="button"
+                            disabled={swapping}
+                            onClick={handleLocalShuffleRound}
+                            className="shrink-0 text-xs font-medium text-accent-bright transition hover:brightness-110 disabled:opacity-50"
+                          >
+                            Sortear ronda
+                          </button>
+                        )}
+                      </div>
+
+                      {activeDraftForRound ? (
+                        <div className="space-y-2.5 rounded-xl border border-accent/40 bg-bg/60 p-3">
+                          <div className="space-y-1.5">
+                            {activeDraftForRound.pairs.map((p, idx) => (
+                              <div
+                                key={p.matchId}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-2.5 py-2 text-xs text-text"
+                              >
+                                <span className="min-w-0 flex-1 truncate font-medium">
+                                  {getDraftLabel(p.a)}
+                                </span>
+                                <span className="shrink-0 text-[10px] text-text-muted">
+                                  vs
+                                </span>
+                                <span className="min-w-0 flex-1 truncate text-right font-medium">
+                                  {getDraftLabel(p.b)}
+                                </span>
+                                <span className="sr-only">
+                                  Cruce {idx + 1}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={swapping}
+                              onClick={handleLocalShuffleRound}
+                              className="text-xs font-medium text-text-muted transition hover:text-text disabled:opacity-50"
+                            >
+                              Sortear otra vez
+                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={swapping}
+                                onClick={() => setRoundShuffleDraft(null)}
+                                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text-muted hover:text-text disabled:opacity-50"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={swapping}
+                                onClick={handleApplyRoundShuffle}
+                                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-text transition hover:brightness-105 disabled:opacity-50"
+                              >
+                                {swapping ? 'Aplicando...' : 'Aplicar sorteo'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {activeSwapRound.matches.map((m) => {
+                            const isDirectPass =
+                              m.status === 'bye' || m.is_bye;
+                            const isCompleted = m.status === 'completed';
+
+                            if (
+                              isDirectPass &&
+                              !m.entrant_a_id &&
+                              !m.entrant_b_id
+                            ) {
+                              return null;
+                            }
+
+                            if (isDirectPass) {
+                              const presentId =
+                                m.entrant_a_id ?? m.entrant_b_id;
+                              return (
+                                <div
+                                  key={m.id}
+                                  className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-bg/40 px-3 py-2 text-xs text-text-muted opacity-70"
+                                >
+                                  <span className="truncate">
+                                    {getDraftLabel(presentId)}
+                                  </span>
+                                  <span className="shrink-0 text-[10px]">
+                                    {isSwissR1
+                                      ? 'Libre (+1 victoria)'
+                                      : 'Pasa directo'}
+                                  </span>
+                                </div>
+                              );
+                            }
+
+                            if (isCompleted || m.games.length > 0) {
+                              return (
+                                <div
+                                  key={m.id}
+                                  className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-bg/40 px-3 py-2 text-xs text-text-muted opacity-70"
+                                >
+                                  <span className="truncate">
+                                    {getDraftLabel(m.entrant_a_id)} vs{' '}
+                                    {getDraftLabel(m.entrant_b_id)}
+                                  </span>
+                                  <span className="shrink-0 text-[10px]">
+                                    {isCompleted ? 'Finalizado' : 'En juego'}
+                                  </span>
+                                </div>
+                              );
+                            }
+
+                            const selectedA =
+                              selectedSlot?.matchId === m.id &&
+                              selectedSlot.slot === 'a';
+                            const selectedB =
+                              selectedSlot?.matchId === m.id &&
+                              selectedSlot.slot === 'b';
+
+                            return (
+                              <div
+                                key={m.id}
+                                className="flex items-center gap-1.5 rounded-xl border border-border bg-bg/60 p-2"
+                              >
+                                {m.entrant_a_id ? (
+                                  <button
+                                    type="button"
+                                    disabled={swapping}
+                                    onClick={() =>
+                                      handleTapPendingSlot(
+                                        m.id,
+                                        'a',
+                                        m.entrant_a_id!
+                                      )
+                                    }
+                                    className={`min-w-0 flex-1 truncate rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition disabled:opacity-50 ${
+                                      selectedA
+                                        ? 'border-accent-bright bg-accent/15 text-text'
+                                        : 'border-border bg-surface-elevated text-text hover:border-text-muted/60'
+                                    }`}
+                                  >
+                                    {getDraftLabel(m.entrant_a_id)}
+                                  </button>
+                                ) : (
+                                  <span className="min-w-0 flex-1 truncate rounded-lg border border-border/50 bg-bg/40 px-2.5 py-2 text-xs text-text-muted/70">
+                                    {m.slot_a_is_bye
+                                      ? 'Sin rival (pasa directo)'
+                                      : 'Por definir'}
+                                  </span>
+                                )}
+                                <span className="shrink-0 text-[10px] text-text-muted">
+                                  vs
+                                </span>
+                                {m.entrant_b_id ? (
+                                  <button
+                                    type="button"
+                                    disabled={swapping}
+                                    onClick={() =>
+                                      handleTapPendingSlot(
+                                        m.id,
+                                        'b',
+                                        m.entrant_b_id!
+                                      )
+                                    }
+                                    className={`min-w-0 flex-1 truncate rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition disabled:opacity-50 ${
+                                      selectedB
+                                        ? 'border-accent-bright bg-accent/15 text-text'
+                                        : 'border-border bg-surface-elevated text-text hover:border-text-muted/60'
+                                    }`}
+                                  >
+                                    {getDraftLabel(m.entrant_b_id)}
+                                  </button>
+                                ) : (
+                                  <span className="min-w-0 flex-1 truncate rounded-lg border border-border/50 bg-bg/40 px-2.5 py-2 text-xs text-text-muted/70">
+                                    {m.slot_b_is_bye
+                                      ? 'Sin rival (pasa directo)'
+                                      : 'Por definir'}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}

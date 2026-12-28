@@ -13,6 +13,7 @@ import type {
   TournamentEntrant,
   TournamentMatch,
 } from '../../lib/types';
+import { EditScheduleModal } from './EditScheduleModal';
 
 type LeagueViewTab = 'table' | 'rounds';
 
@@ -25,6 +26,7 @@ type LeagueTournamentSectionProps = {
   completing: boolean;
   onSelectMatch: (match: TournamentMatch) => void;
   onCompleteWithChampion: (championEntrantId: string) => Promise<void>;
+  onReload: () => Promise<void>;
 };
 
 export function LeagueTournamentSection({
@@ -36,10 +38,12 @@ export function LeagueTournamentSection({
   completing,
   onSelectMatch,
   onCompleteWithChampion,
+  onReload,
 }: LeagueTournamentSectionProps) {
   const [viewTab, setViewTab] = useState<LeagueViewTab>('table');
   const [selectedRound, setSelectedRound] = useState<number>(1);
   const [pickedChampionId, setPickedChampionId] = useState<string>('');
+  const [editScheduleOpen, setEditScheduleOpen] = useState(false);
   const initRef = useRef<string | null>(null);
 
   const standings = useMemo(
@@ -271,30 +275,50 @@ export function LeagueTournamentSection({
         </div>
       ) : (
         <div className="space-y-3">
-          {totalDates > 1 && (
-            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1">
-              {Array.from({ length: totalDates }, (_, i) => i + 1).map((r) => {
-                const rList = matchesByRound.get(r) ?? [];
-                const rDone = rList
-                  .filter((m) => !m.is_bye)
-                  .every((m) => m.status === 'completed');
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setSelectedRound(r)}
-                    className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium tabular-nums transition ${
-                      selectedRound === r
-                        ? 'border-border bg-surface-elevated text-text'
-                        : rDone
-                          ? 'border-border/50 bg-transparent text-text-muted/70 hover:text-text'
-                          : 'border-border/60 bg-transparent text-text-muted hover:text-text'
-                    }`}
-                  >
-                    F{r}
-                  </button>
-                );
-              })}
+          {(totalDates > 1 || canEdit) && (
+            <div className="flex items-center justify-between gap-2">
+              {totalDates > 1 ? (
+                <div className="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1">
+                  {Array.from({ length: totalDates }, (_, i) => i + 1).map(
+                    (r) => {
+                      const rList = matchesByRound.get(r) ?? [];
+                      const rDone =
+                        rList.length > 0 &&
+                        rList
+                          .filter((m) => !m.is_bye)
+                          .every((m) => m.status === 'completed');
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setSelectedRound(r)}
+                          className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium tabular-nums transition ${
+                            selectedRound === r
+                              ? 'border-border bg-surface-elevated text-text'
+                              : rDone
+                                ? 'border-border/50 bg-transparent text-text-muted/70 hover:text-text'
+                                : 'border-border/60 bg-transparent text-text-muted hover:text-text'
+                          }`}
+                        >
+                          F{r}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              ) : (
+                <span className="text-xs text-text-muted">F1</span>
+              )}
+
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setEditScheduleOpen(true)}
+                  className="shrink-0 text-xs font-medium text-text-muted transition hover:text-text"
+                >
+                  Editar fechas
+                </button>
+              )}
             </div>
           )}
 
@@ -450,6 +474,20 @@ export function LeagueTournamentSection({
             </div>
           )}
         </div>
+      )}
+
+      {canEdit && (
+        <EditScheduleModal
+          open={editScheduleOpen}
+          tournament={tournament}
+          matches={matches}
+          bracketSide="league"
+          groupIndex={null}
+          memberById={memberById}
+          entrantById={entrantById}
+          onSaved={onReload}
+          onClose={() => setEditScheduleOpen(false)}
+        />
       )}
     </div>
   );

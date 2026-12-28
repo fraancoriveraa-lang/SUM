@@ -15,10 +15,7 @@ const nextConfig: NextConfig = {
       },
     },
   },
-};
-
-export default nextConfig;
-async redirects() {
+  async redirects() {
   return [
     {
       source: '/:path*',
@@ -34,3 +31,5 @@ async redirects() {
     },
   ];
 },
+};
+export default nextConfig;

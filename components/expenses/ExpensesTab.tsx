@@ -920,6 +920,7 @@ export function ExpensesTab({
       <EventFormModal
         open={eventModalOpen}
         groupId={groupId}
+        activeMembers={members.filter((m) => m.status === 'active')}
         initialEvent={editingEvent}
         onSaved={handleSavedEvent}
         onClose={() => {

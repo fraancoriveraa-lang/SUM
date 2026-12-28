@@ -268,7 +268,7 @@ export function GroupShell({ children }: { children: ReactNode }) {
         supabase
           .from('group_events')
           .select(
-            'id, group_id, title, event_date, end_date, created_by_user_id, created_at'
+            'id, group_id, title, event_date, end_date, participant_member_ids, created_by_user_id, created_at'
           )
           .eq('group_id', id)
           .order('event_date', { ascending: false, nullsFirst: false })
@@ -327,7 +327,59 @@ export function GroupShell({ children }: { children: ReactNode }) {
     }
 
     if (eventsRes.error) {
-      if (isMissingSchemaError(eventsRes.error, 'end_date')) {
+      if (isMissingSchemaError(eventsRes.error, 'participant_member_ids')) {
+        const v6EventsRes = await supabase
+          .from('group_events')
+          .select(
+            'id, group_id, title, event_date, end_date, created_by_user_id, created_at'
+          )
+          .eq('group_id', id)
+          .order('event_date', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false });
+        if (!v6EventsRes.error) {
+          setEvents(
+            ((v6EventsRes.data ?? []) as Omit<GroupEvent, 'participant_member_ids'>[]).map(
+              (ev) => ({
+                ...ev,
+                end_date: ev.end_date ?? null,
+                participant_member_ids: null,
+              })
+            )
+          );
+        } else if (isMissingSchemaError(v6EventsRes.error, 'end_date')) {
+          const fallbackEventsRes = await supabase
+            .from('group_events')
+            .select(
+              'id, group_id, title, event_date, created_by_user_id, created_at'
+            )
+            .eq('group_id', id)
+            .order('event_date', { ascending: false, nullsFirst: false })
+            .order('created_at', { ascending: false });
+          if (fallbackEventsRes.error) {
+            if (isMissingSchemaError(fallbackEventsRes.error, 'group_events')) {
+              isEventsMissing = true;
+              setEvents([]);
+            } else {
+              throw fallbackEventsRes.error;
+            }
+          } else {
+            setEvents(
+              ((fallbackEventsRes.data ?? []) as Omit<GroupEvent, 'end_date' | 'participant_member_ids'>[]).map(
+                (ev) => ({
+                  ...ev,
+                  end_date: null,
+                  participant_member_ids: null,
+                })
+              )
+            );
+          }
+        } else if (isMissingSchemaError(v6EventsRes.error, 'group_events')) {
+          isEventsMissing = true;
+          setEvents([]);
+        } else {
+          throw v6EventsRes.error;
+        }
+      } else if (isMissingSchemaError(eventsRes.error, 'end_date')) {
         const fallbackEventsRes = await supabase
           .from('group_events')
           .select(
@@ -345,8 +397,12 @@ export function GroupShell({ children }: { children: ReactNode }) {
           }
         } else {
           setEvents(
-            ((fallbackEventsRes.data ?? []) as Omit<GroupEvent, 'end_date'>[]).map(
-              (ev) => ({ ...ev, end_date: null })
+            ((fallbackEventsRes.data ?? []) as Omit<GroupEvent, 'end_date' | 'participant_member_ids'>[]).map(
+              (ev) => ({
+                ...ev,
+                end_date: null,
+                participant_member_ids: null,
+              })
             )
           );
         }
@@ -361,6 +417,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
         ((eventsRes.data ?? []) as GroupEvent[]).map((ev) => ({
           ...ev,
           end_date: ev.end_date ?? null,
+          participant_member_ids: Array.isArray(ev.participant_member_ids)
+            ? ev.participant_member_ids
+            : null,
         }))
       );
     }
@@ -946,6 +1005,9 @@ export function GroupShell({ children }: { children: ReactNode }) {
     const normalized: GroupEvent = {
       ...created,
       end_date: created.end_date ?? null,
+      participant_member_ids: Array.isArray(created.participant_member_ids)
+        ? created.participant_member_ids
+        : null,
     };
     setEventsUnavailable(false);
     setEvents((prev) => {

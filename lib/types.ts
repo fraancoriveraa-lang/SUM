@@ -32,6 +32,7 @@ export type GroupEvent = {
   title: string;
   event_date: string | null;
   end_date: string | null;
+  participant_member_ids: string[] | null;
   created_by_user_id: string | null;
   created_at: string;
 };

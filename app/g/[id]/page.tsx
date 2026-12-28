@@ -888,6 +888,7 @@ export default function GroupHomePage() {
       <EventFormModal
         open={createEventOpen}
         groupId={group.id}
+        activeMembers={activeMembers}
         onSaved={handleEventSaved}
         onClose={() => setCreateEventOpen(false)}
       />

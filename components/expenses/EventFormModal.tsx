@@ -1,14 +1,16 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ensureAnonymousSession, supabase } from '../../lib/supabase';
-import type { GroupEvent } from '../../lib/types';
+import type { GroupEvent, Member } from '../../lib/types';
 import { getErrorMessage } from '../../lib/utils';
+import { MemberAvatar } from '../ui/MemberAvatar';
 
 type EventFormModalProps = {
   open: boolean;
   groupId: string;
+  activeMembers?: Member[];
   initialEvent?: GroupEvent | null;
   onSaved: (event: GroupEvent) => Promise<void>;
   onClose: () => void;
@@ -17,6 +19,7 @@ type EventFormModalProps = {
 export function EventFormModal({
   open,
   groupId,
+  activeMembers = [],
   initialEvent = null,
   onSaved,
   onClose,
@@ -26,9 +29,23 @@ export function EventFormModal({
   const [title, setTitle] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [attendeesMode, setAttendeesMode] = useState<'all' | 'custom'>('all');
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+
+  const orderedActiveMembers = useMemo(
+    () =>
+      [...activeMembers].sort(
+        (a, b) =>
+          a.display_name
+            .toLowerCase()
+            .localeCompare(b.display_name.toLowerCase()) ||
+          a.display_name.localeCompare(b.display_name)
+      ),
+    [activeMembers]
+  );
 
   useEffect(() => {
     setMounted(true);
@@ -39,12 +56,30 @@ export function EventFormModal({
     setTitle(initialEvent?.title ?? '');
     setEventDate(initialEvent?.event_date ?? '');
     setEndDate(initialEvent?.end_date ?? '');
+
+    const allActiveIds = orderedActiveMembers.map((m) => m.id);
+    const savedIds = initialEvent?.participant_member_ids ?? null;
+    if (savedIds && savedIds.length > 0 && allActiveIds.length > 0) {
+      const activeSet = new Set(allActiveIds);
+      const validSaved = savedIds.filter((id) => activeSet.has(id));
+      if (validSaved.length > 0 && validSaved.length < allActiveIds.length) {
+        setAttendeesMode('custom');
+        setSelectedMemberIds(validSaved);
+      } else {
+        setAttendeesMode('all');
+        setSelectedMemberIds(allActiveIds);
+      }
+    } else {
+      setAttendeesMode('all');
+      setSelectedMemberIds(allActiveIds);
+    }
+
     setError(null);
 
     requestAnimationFrame(() => {
       titleInputRef.current?.focus({ preventScroll: true });
     });
-  }, [open, initialEvent]);
+  }, [open, initialEvent, orderedActiveMembers]);
 
   useEffect(() => {
     if (!open) return;
@@ -72,6 +107,23 @@ export function EventFormModal({
     }
   }
 
+  function handleSwitchAttendeesMode(nextMode: 'all' | 'custom') {
+    setError(null);
+    if (nextMode === 'custom' && attendeesMode === 'all') {
+      setSelectedMemberIds(orderedActiveMembers.map((m) => m.id));
+    }
+    setAttendeesMode(nextMode);
+  }
+
+  function handleToggleAttendee(memberId: string) {
+    setError(null);
+    setSelectedMemberIds((prev) =>
+      prev.includes(memberId)
+        ? prev.filter((id) => id !== memberId)
+        : [...prev, memberId]
+    );
+  }
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!supabase) return;
@@ -94,6 +146,23 @@ export function EventFormModal({
       return;
     }
 
+    let participantsPayload: string[] | null = null;
+    if (attendeesMode === 'custom' && orderedActiveMembers.length > 0) {
+      const activeIdSet = new Set(orderedActiveMembers.map((m) => m.id));
+      const cleanSelected = selectedMemberIds.filter((id) =>
+        activeIdSet.has(id)
+      );
+      if (cleanSelected.length === 0) {
+        setError('Elegí al menos un asistente.');
+        return;
+      }
+      // Si quedaron todos marcados, guardar null (= todos)
+      participantsPayload =
+        cleanSelected.length >= orderedActiveMembers.length
+          ? null
+          : cleanSelected;
+    }
+
     try {
       setSubmitting(true);
       setError(null);
@@ -109,13 +178,25 @@ export function EventFormModal({
         if (endVal !== null || initialEvent.end_date !== null) {
           payload.p_end_date = endVal;
         }
+        if (
+          participantsPayload !== null ||
+          initialEvent.participant_member_ids !== null
+        ) {
+          payload.p_participant_member_ids = participantsPayload;
+        }
         const { data, error: rpcError } = await supabase.rpc(
           'update_group_event',
           payload
         );
         if (rpcError) throw rpcError;
         const saved = data as GroupEvent;
-        await onSaved({ ...saved, end_date: saved.end_date ?? null });
+        await onSaved({
+          ...saved,
+          end_date: saved.end_date ?? null,
+          participant_member_ids: Array.isArray(saved.participant_member_ids)
+            ? saved.participant_member_ids
+            : null,
+        });
       } else {
         const payload: Record<string, unknown> = {
           p_group_id: groupId,
@@ -125,13 +206,22 @@ export function EventFormModal({
         if (endVal !== null) {
           payload.p_end_date = endVal;
         }
+        if (participantsPayload !== null) {
+          payload.p_participant_member_ids = participantsPayload;
+        }
         const { data, error: rpcError } = await supabase.rpc(
           'create_group_event',
           payload
         );
         if (rpcError) throw rpcError;
         const saved = data as GroupEvent;
-        await onSaved({ ...saved, end_date: saved.end_date ?? null });
+        await onSaved({
+          ...saved,
+          end_date: saved.end_date ?? null,
+          participant_member_ids: Array.isArray(saved.participant_member_ids)
+            ? saved.participant_member_ids
+            : null,
+        });
       }
     } catch (err) {
       setError(
@@ -260,6 +350,83 @@ export function EventFormModal({
               />
             </div>
           </div>
+
+          {orderedActiveMembers.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-text-muted">Quiénes van</span>
+                <div
+                  role="tablist"
+                  aria-label="Quiénes van al evento"
+                  className="inline-flex rounded-lg border border-border bg-bg/70 p-0.5 text-[11px]"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={attendeesMode === 'all'}
+                    onClick={() => handleSwitchAttendeesMode('all')}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                      attendeesMode === 'all'
+                        ? 'bg-surface-elevated text-text'
+                        : 'text-text-muted hover:text-text'
+                    }`}
+                  >
+                    Todos
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={attendeesMode === 'custom'}
+                    onClick={() => handleSwitchAttendeesMode('custom')}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                      attendeesMode === 'custom'
+                        ? 'bg-surface-elevated text-text'
+                        : 'text-text-muted hover:text-text'
+                    }`}
+                  >
+                    Elegir
+                  </button>
+                </div>
+              </div>
+
+              {attendeesMode === 'custom' && (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {orderedActiveMembers.map((member) => {
+                      const checked = selectedMemberIds.includes(member.id);
+                      return (
+                        <button
+                          key={member.id}
+                          type="button"
+                          aria-pressed={checked}
+                          onClick={() => handleToggleAttendee(member.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+                            checked
+                              ? 'border-accent-bright/70 bg-surface-elevated text-text'
+                              : 'border-border/70 bg-bg/40 text-text-muted opacity-65 hover:opacity-100'
+                          }`}
+                        >
+                          <MemberAvatar
+                            name={member.display_name}
+                            seed={member.id}
+                            size="xs"
+                            claimed={member.user_id !== null}
+                          />
+                          <span className="max-w-28 truncate">
+                            {member.display_name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] tabular-nums text-text-muted">
+                    {selectedMemberIds.length} de {orderedActiveMembers.length}{' '}
+                    seleccionados
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex gap-2 pt-1">
             <button

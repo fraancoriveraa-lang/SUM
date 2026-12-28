@@ -63,6 +63,20 @@ function sanitizeExpressionForSave(raw: string): string | null {
   return trimmed;
 }
 
+function resolveDefaultMemberIdsForEvent(
+  targetEventId: string,
+  eventsList: GroupEvent[],
+  allActiveIds: string[]
+): string[] {
+  if (!targetEventId) return allActiveIds;
+  const ev = eventsList.find((item) => item.id === targetEventId);
+  const participantIds = ev?.participant_member_ids ?? null;
+  if (!participantIds || participantIds.length === 0) return allActiveIds;
+  const allowedSet = new Set(participantIds);
+  const activeAttendees = allActiveIds.filter((id) => allowedSet.has(id));
+  return activeAttendees.length > 0 ? activeAttendees : allActiveIds;
+}
+
 export function ExpenseForm({
   groupId,
   currency,
@@ -129,7 +143,11 @@ export function ExpenseForm({
     if (initialExpense) {
       return initialExpense.splits.map((s) => s.member_id);
     }
-    return selectableMembers.map((m) => m.id);
+    return resolveDefaultMemberIdsForEvent(
+      defaultEventId ?? '',
+      events,
+      selectableMembers.map((m) => m.id)
+    );
   });
   const [lockedMemberIds, setLockedMemberIds] = useState<string[]>([]);
   const [lockedDrafts, setLockedDrafts] = useState<Record<string, string>>({});
@@ -138,7 +156,11 @@ export function ExpenseForm({
     if (initialExpense && initialExpense.split_type === 'exact') {
       return initialExpense.splits.map((s) => s.member_id);
     }
-    return selectableMembers.map((m) => m.id);
+    return resolveDefaultMemberIdsForEvent(
+      defaultEventId ?? '',
+      events,
+      selectableMembers.map((m) => m.id)
+    );
   });
 
   const [exactDrafts, setExactDrafts] = useState<Record<string, string>>(() => {
@@ -186,6 +208,34 @@ export function ExpenseForm({
     }
     return sortEventsByPriority(Array.from(byId.values()));
   }, [events, localCreatedEvents]);
+
+  const selectedEventAttendeeIds = useMemo(() => {
+    if (!eventId) return null;
+    const ev = availableEvents.find((item) => item.id === eventId);
+    const participantIds = ev?.participant_member_ids ?? null;
+    if (!participantIds || participantIds.length === 0) return null;
+    const allowedSet = new Set(participantIds);
+    const matched = selectableMembers
+      .filter((m) => allowedSet.has(m.id))
+      .map((m) => m.id);
+    return matched.length > 0 ? matched : null;
+  }, [eventId, availableEvents, selectableMembers]);
+
+  function handleEventChange(nextEventId: string) {
+    setEventId(nextEventId);
+    // Solo preseleccionar asistentes al crear (NUNCA pisar splits al editar)
+    if (isEditing) return;
+    const allIds = selectableMembers.map((m) => m.id);
+    const nextIds = resolveDefaultMemberIdsForEvent(
+      nextEventId,
+      availableEvents,
+      allIds
+    );
+    const nextSet = new Set(nextIds);
+    setEqualSelectedIds(nextIds);
+    setLockedMemberIds((prev) => prev.filter((id) => nextSet.has(id)));
+    setExactSelectedIds(nextIds);
+  }
 
   useEffect(() => {
     setMounted(true);
@@ -279,6 +329,9 @@ export function ExpenseForm({
       const created: GroupEvent = {
         ...rawCreated,
         end_date: rawCreated.end_date ?? null,
+        participant_member_ids: Array.isArray(rawCreated.participant_member_ids)
+          ? rawCreated.participant_member_ids
+          : null,
       };
       setLocalCreatedEvents((prev) => [
         created,
@@ -286,6 +339,11 @@ export function ExpenseForm({
       ]);
       onEventCreated?.(created);
       setEventId(created.id);
+      if (!isEditing) {
+        const allIds = selectableMembers.map((m) => m.id);
+        setEqualSelectedIds(allIds);
+        setExactSelectedIds(allIds);
+      }
       setInlineEventTitle('');
       setInlineEventDate('');
       setInlineEventEndDate('');
@@ -548,6 +606,22 @@ export function ExpenseForm({
 
   function handleSelectAllEqual() {
     setEqualSelectedIds(selectableMembers.map((m) => m.id));
+  }
+
+  function handleSelectEventAttendeesEqual() {
+    if (!selectedEventAttendeeIds) return;
+    const nextSet = new Set(selectedEventAttendeeIds);
+    setEqualSelectedIds(selectedEventAttendeeIds);
+    setLockedMemberIds((prev) => prev.filter((id) => nextSet.has(id)));
+  }
+
+  function handleSelectAllExact() {
+    setExactSelectedIds(selectableMembers.map((m) => m.id));
+  }
+
+  function handleSelectEventAttendeesExact() {
+    if (!selectedEventAttendeeIds) return;
+    setExactSelectedIds(selectedEventAttendeeIds);
   }
 
   function handleSwitchSplitType(nextType: SplitType) {
@@ -1203,7 +1277,7 @@ export function ExpenseForm({
             <select
               id="expense-event"
               value={eventId}
-              onChange={(e) => setEventId(e.target.value)}
+              onChange={(e) => handleEventChange(e.target.value)}
               className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-text focus:border-accent-bright focus:outline-none"
             >
               <option value="">Ninguno</option>
@@ -1395,16 +1469,27 @@ export function ExpenseForm({
                 Participantes ({equalSummary.orderedSelectedIds.length}/
                 {selectableMembers.length})
               </span>
-              {equalSummary.orderedSelectedIds.length <
-                selectableMembers.length && (
-                <button
-                  type="button"
-                  onClick={handleSelectAllEqual}
-                  className="text-xs font-medium text-accent-bright hover:brightness-110"
-                >
-                  Todos
-                </button>
-              )}
+              <div className="flex shrink-0 items-center gap-3">
+                {selectedEventAttendeeIds && (
+                  <button
+                    type="button"
+                    onClick={handleSelectEventAttendeesEqual}
+                    className="text-xs font-medium tabular-nums text-accent-bright hover:brightness-110"
+                  >
+                    Asistentes ({selectedEventAttendeeIds.length})
+                  </button>
+                )}
+                {equalSummary.orderedSelectedIds.length <
+                  selectableMembers.length && (
+                  <button
+                    type="button"
+                    onClick={handleSelectAllEqual}
+                    className="text-xs font-medium text-accent-bright hover:brightness-110"
+                  >
+                    Todos
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -1581,6 +1666,36 @@ export function ExpenseForm({
           </div>
         ) : (
           <div>
+            {(selectedEventAttendeeIds ||
+              exactSelectedIds.length < selectableMembers.length) && (
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-xs tabular-nums text-text-muted">
+                  Participantes ({exactSelectedIds.length}/
+                  {selectableMembers.length})
+                </span>
+                <div className="flex shrink-0 items-center gap-3">
+                  {selectedEventAttendeeIds && (
+                    <button
+                      type="button"
+                      onClick={handleSelectEventAttendeesExact}
+                      className="text-xs font-medium tabular-nums text-accent-bright hover:brightness-110"
+                    >
+                      Asistentes ({selectedEventAttendeeIds.length})
+                    </button>
+                  )}
+                  {exactSelectedIds.length < selectableMembers.length && (
+                    <button
+                      type="button"
+                      onClick={handleSelectAllExact}
+                      className="text-xs font-medium text-accent-bright hover:brightness-110"
+                    >
+                      Todos
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2">
               {selectableMembers.map((member) => {
                 const isChecked = exactSelectedIds.includes(member.id);

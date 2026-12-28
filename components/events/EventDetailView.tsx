@@ -338,6 +338,16 @@ export function EventDetailView({ eventId }: { eventId: string }) {
           {event.title}
         </h2>
 
+        {event.participant_member_ids &&
+          event.participant_member_ids.length > 0 && (
+            <p className="mt-1 text-xs tabular-nums text-text-muted">
+              {event.participant_member_ids.length}{' '}
+              {event.participant_member_ids.length === 1
+                ? 'asistente'
+                : 'asistentes'}
+            </p>
+          )}
+
         <div className="mt-3 flex items-center justify-end gap-3 border-t border-border/70 pt-2.5">
           <button
             type="button"
@@ -844,6 +854,7 @@ export function EventDetailView({ eventId }: { eventId: string }) {
       <EventFormModal
         open={editEventOpen}
         groupId={group.id}
+        activeMembers={activeMembers}
         initialEvent={event}
         onSaved={handleSavedEvent}
         onClose={() => setEditEventOpen(false)}
